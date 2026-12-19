@@ -1,3 +1,7 @@
+# Local data: LanceDB files, clips, and source PDFs never belong in git
+/data/
+*.pdf
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

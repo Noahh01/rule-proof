@@ -1,0 +1,44 @@
+[project]
+name = "rule-proof"
+version = "0.1.0"
+description = "Rulebook-grounded clip review and verdicts with citations"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "lancedb>=0.42.1",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0.5",
+    "typer>=0.29.5",
+]
+
+[project.scripts]
+rule-proof = "rule_proof.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "D", "ANN"]
+ignore = ["D100", "D104"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
