@@ -5,10 +5,13 @@ description = "Rulebook-grounded clip review and verdicts with citations"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "chonkie>=1.7.0",
     "lancedb>=0.42.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pypdf>=7.4.2",
     "pyyaml>=6.0.5",
+    "sentence-transformers>=6.3.0",
     "typer>=0.29.5",
 ]
 

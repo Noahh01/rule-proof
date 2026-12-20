@@ -1,0 +1,61 @@
+from dataclasses import dataclass
+from typing import Self
+
+from sentence_transformers import SentenceTransformer
+
+MODEL_ID = "microsoft/harrier-oss-v1-0.6b"
+VECTOR_DIM = 1024
+
+
+@dataclass(frozen=True, slots=True)
+class Embedder:
+    """Local Harrier sentence-embedding model.
+
+    Attributes:
+        model: Loaded sentence-transformers model.
+    """
+
+    model: SentenceTransformer
+
+    @classmethod
+    def load(cls) -> Self:
+        """Load the embedding model onto the best available device.
+
+        Returns:
+            A ready-to-use embedder.
+        """
+        return cls(SentenceTransformer(MODEL_ID, model_kwargs={"dtype": "auto"}))
+
+    def encode(self, texts: list[str]) -> list[list[float]]:
+        """Encode texts into normalized 1024-dimensional vectors.
+
+        Args:
+            texts: Texts to embed.
+
+        Returns:
+            One normalized vector per input text.
+        """
+        vectors = self.model.encode(
+            texts,
+            batch_size=32,
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vectors.tolist()
+
+    def encode_query(self, text: str) -> list[float]:
+        """Encode a search query into a normalized vector.
+
+        Args:
+            text: Query text.
+
+        Returns:
+            Normalized query embedding vector.
+        """
+        vectors = self.model.encode(
+            [text],
+            prompt_name="web_search_query",
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vectors[0].tolist()
