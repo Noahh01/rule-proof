@@ -2,14 +2,17 @@
 
 Rulebook-grounded clip review and verdicts with citations.
 
-This README is a guide to **what the system does, why each piece exists, and what
-it helps with** — so future-me can come back and remember how it works.
+This README is a guide to **what each part does, what problem it solves, and
+what it helps with** — so future-me can come back and remember how it works.
 
 ## Setup
 
 ```bash
 uv sync
 ```
+
+The first `ingest` / `query` run downloads the local embedding and reranker
+models from Hugging Face; after that everything runs locally.
 
 ## The idea
 
@@ -25,10 +28,10 @@ Design principles:
 - **Text-first** — generic PDF text extraction, no NFL-specific parsers or
   regexes. The same pipeline should work for any rulebook PDF.
 - **Single store** — one LanceDB `chunks` table in `data/lancedb`.
-- **Metadata, not boundaries** — pages are tracked as metadata on chunks; page
-  boundaries do not force chunk boundaries.
+- **Metadata, not boundaries** — page fields are tracked on chunks for citation;
+  page boundaries do not force chunk boundaries.
 - **Local models only** — Harrier for embeddings, `bge-reranker-v2-m3` for
-  reranking. OpenRouter/cloud rerankers are deliberately not required.
+  reranking.
 
 ## Pipeline at a glance
 
@@ -68,186 +71,169 @@ Query:
 
 **What:** read the text layer from each PDF page.
 
-**Why:** it is generic and dependency-light — no layout-specific or
-league-specific parsing. One rulebook format should not break the pipeline for
-another document.
+**Why it helps:** generic and dependency-light — no league-specific parsing. One
+rulebook format should not break the pipeline for another document.
 
 **Limits:** scanned PDFs or complex multi-column layouts need OCR/layout-aware
-parsing later; this assumes a text-layer PDF.
+parsing later.
 
-### 2. Join pages into one continuous stream
+### 2. Join pages before chunking
 
-**What:** combine page texts with a small separator and remember the character
-offset span of each page.
+**What:** combine page texts into one continuous stream, remembering each
+page's character range so chunks can later be mapped back to pages.
 
-**Why:** page breaks are a PDF artifact, not a rule boundary. A rule or exception
-can start at the bottom of one page and continue on the next. Chunking the
-continuous stream lets chunks cross pages naturally instead of cutting a rule at
-every page break.
+**Why it helps:** chunking becomes **global and uniform** instead of depending on
+PDF page lengths or page edges. Pages can be short or long; chunking the whole
+document under one token budget avoids uneven per-page chunks and arbitrary page
+cuts. Cross-page chunks are a side effect; citation mapping is done afterward
+from the saved page offsets.
 
 ### 3. Chunk globally with `RecursiveChunker`
 
-**What:** split the joined text using Harrier's tokenizer, max `512` tokens per
-chunk, recursively breaking on paragraph → sentence → word → token boundaries.
+**What:** split the stream using Harrier's tokenizer, max `512` tokens per chunk,
+trying paragraph/sentence/punctuation/whitespace boundaries before token splits.
 
-**Why:**
-- **Global chunking** keeps related rule text together across page boundaries.
-- **Recursive splitting** tries to end chunks at meaningful boundaries before
-  falling back to hard token splits.
-- **Harrier's tokenizer** means the token budget matches the embedding model and
-  keeps each chunk within a predictable context size.
-- **512 tokens** is a practical default for rulebook text: enough context for a
-  rule, not so large that similarity gets diluted. It is a baseline to tune with
-  an evaluation set later, not a proven optimum.
+**Why it helps:**
+- **Global chunking** keeps chunk size consistent across the document.
+- **Recursive splitting** prefers meaningful boundaries over hard cuts.
+- **Harrier's tokenizer** makes the token budget match the embedding model.
+- **512 tokens** is a starting baseline, not a proven optimum — tune it later
+  with an evaluation set.
 
-### 4. Record `chunk_index` and page ranges
+### 4. Store `chunk_index` and page ranges
 
-**What:** each chunk gets:
-- `chunk_index`: zero-based position within its document.
-- `page_start`, `page_end`: inclusive source pages, mapped from character
-  offsets in the joined text.
+**What:** each chunk gets its position in the document (`chunk_index`) and the
+inclusive pages it covers (`page_start`, `page_end`).
 
-**Why:**
-- Page ranges let results cite the real rulebook location.
-- `chunk_index` lets us find previous/next chunks for neighbor expansion and
-  order context in document order, without parsing `chunk_id` strings.
-- Page fields are **metadata only**; they do not split chunks.
+**Why it helps:**
+- Page ranges give citations back to the rulebook.
+- `chunk_index` enables neighbor expansion and document-order sorting.
+- Page fields are metadata only; they never split chunks.
 
 ### 5. Embed chunks with Harrier
 
 **What:** `microsoft/harrier-oss-v1-0.6b` turns each chunk into a normalized
 1024-dimensional vector.
 
-**Why:**
-- Vectors capture meaning and paraphrase, so a query like "grabbing and dropping
-  body weight" can match rule text that uses different wording.
-- Normalized vectors make cosine similarity behave cleanly.
-- Chunks are embedded as raw text (no instruction prefix) because they are the
-  document/passage side of retrieval.
-- Runs locally after a one-time Hugging Face download.
+**Why it helps:**
+- Turns text into vectors for **semantic search** — matches meaning and
+  paraphrase, not just exact words.
+- Normalized vectors make cosine similarity clean and consistent.
+- Chunks are embedded as raw document text; Harrier's query prompt is reserved
+  for queries.
 
-### 6. Store in LanceDB + build FTS index
+### 6. Store in LanceDB + FTS index
 
-**What:** write the `chunks` table to `data/lancedb`, then run:
+**What:** write the `chunks` table to `data/lancedb` and build a full-text index
+on `text`.
 
-```python
-table.create_index("text", config=FTS())
-```
+**Why it helps:**
+- One local store for metadata, vectors, and keyword search.
+- The FTS index adds a **BM25** keyword retriever alongside vector search.
+- Re-running `ingest` currently overwrites the table (single-corpus setup).
 
-**Why:**
-- LanceDB gives us one local store for metadata, vectors, and full-text search.
-- The FTS index creates the BM25 half of hybrid search on the `text` column.
-- Re-running `ingest` overwrites the table; this is a single-corpus setup for
-  now, not multi-document append/upsert.
-
-Chunk fields:
-
-`chunk_id`, `doc_id`, `chunk_index`, `page_start`, `page_end`, `source_file`,
-`text`, `vector`.
+Chunk fields: `chunk_id`, `doc_id`, `chunk_index`, `page_start`, `page_end`,
+`source_file`, `text`, `vector`.
 
 ## Querying (`rule-proof query`)
 
-### 1. Embed the query with Harrier
+### 1. Embed the query
 
-**What:** encode the query with `prompt_name="web_search_query"`.
+**What:** encode the query with Harrier using `web_search_query`.
 
-**Why:** retrieval is asymmetric — a query is a short request, a chunk is a
-passage. Harrier was trained with an instruction prefix on the query side
-(`Instruct: Given a web search query, retrieve relevant passages...\nQuery: `)
-and raw text on the document side. Using the prompt matches that training format
-and gives better query→passage matching. The prefix is internal to the embedding
-call; it is not stored in chunk text.
+**Why it helps:** retrieval is asymmetric — the query is a short request, the
+chunk is a passage. Harrier's `web_search_query` prompt is its query-side format;
+documents are embedded raw. Using the matching query format helps align the
+query vector with passage vectors.
 
 ### 2. Vector search
 
 **What:** cosine similarity between the query vector and chunk vectors.
 
-**Why:** finds semantic matches even when the exact words differ.
+**Why it helps:** finds semantic matches even when the wording differs.
+
+**Limitation:** can miss exact rare tokens like rule numbers or unusual terms.
 
 ### 3. BM25 full-text search
 
-**What:** LanceDB's FTS index scores literal keyword matches using BM25.
+**What:** LanceDB's FTS index scores literal keyword matches with BM25.
 
-**Why:** BM25 is the standard keyword-ranking baseline. It rewards rare terms,
-uses term frequency with diminishing returns, and normalizes for chunk length.
-This catches exact terms that vectors can miss: rule names, penalty names, IDs,
-and rare phrases like `hip-drop`.
+**Why it helps:**
+- **Term frequency** rewards repeated query terms with diminishing returns.
+- **IDF** boosts rare terms (`hip-drop`) over common ones (`tackle`).
+- **Length normalization** stops long chunks from winning just by being long.
+- Catches exact rule names, penalties, IDs, and terminology that vectors might
+  blur.
 
-### 4. Fuse vector + BM25 with RRF
+**Limitation:** matches words, not synonyms or paraphrase.
 
-**What:** LanceDB's built-in `RRFReranker` (Reciprocal Rank Fusion) merges both
-ranked lists using rank position:
+### 4. Fuse with RRF
+
+**What:** LanceDB's `RRFReranker` (Reciprocal Rank Fusion) combines the vector
+and BM25 ranked lists:
 
 ```text
-score = Σ 1 / (rank + 60)
+score(doc) = Σ 1 / (K + rank(doc))    # K = 60 in LanceDB
 ```
 
-**Why:** cosine distances and BM25 scores are on different scales and are not
-directly comparable. RRF needs only the ranking positions, requires no extra
-model or training, and is cheap and robust. It is the default fusion method for
-hybrid search — not a model reranker.
+**Why it helps:**
+- Cosine distance and BM25 scores are on different scales and are not directly
+  comparable. RRF avoids score calibration by using **rank position only**.
+- A chunk that ranks highly in both lists gets two contributions and rises.
+- Cheap, no training, no extra model.
+- It is **rank fusion**, not a learned reranker.
 
-### 5. Cross-encoder rerank with `bge-reranker-v2-m3`
+### 5. Cross-encoder rerank
 
-**What:** retrieve a wider pool (`--candidates`, default `20`), then score each
-`(query, candidate chunk)` pair with local `BAAI/bge-reranker-v2-m3` and keep
-the top `--limit` (default `5`).
+**What:** retrieve `--candidates` (default `20`), then rerank down to
+`--limit` (default `5`) with local `BAAI/bge-reranker-v2-m3`.
 
-**Why:**
-- RRF gives a good candidate list, but it only compares ranked lists; it does
-  not read the query and chunk together.
-- A cross-encoder reads both jointly and outputs one relevance score, which
-  usually improves ordering over RRF alone.
-- Retrieving 20 then keeping 5 separates **recall** (wide candidate pool) from
-  **precision/context budget** (small final set).
-- It is a local scoring model, not a generative LLM. It does not answer or
-  generate text — just scores relevance.
-- `bge-reranker-v2-m3` is multilingual, handles long input, and fits comfortably
-  on the local 8 GB GPU. The small `ms-marco-MiniLM-L6-v2` is a faster baseline
-  if needed.
+**Why it helps:**
+- The embedding model is a **bi-encoder**: query and chunk are encoded
+  separately, so they only meet through vector similarity.
+- A **cross-encoder** reads `(query, chunk)` together and scores their
+  interaction more precisely.
+- Retrieving 20 candidates gives **recall**; reranking to 5 gives a small,
+  precise final context.
+- Runs locally on the 8 GB GPU.
+
+**Honest note:** the quality gain over RRF alone has not been measured yet — we
+need an evaluation set for that.
 
 ### 6. Neighbor expansion
 
 **What:** take the top `--neighbor-hits` (default `2`) reranked hits and add
-their immediate previous/next chunks (`±1`) from the same `doc_id`.
+their previous/next chunks (`±1`) from the same document, deduplicated and
+ordered by document position.
 
-Process:
-1. Build lookup conditions for the top hits' `chunk_index` ranges.
-2. Do **one** filtered LanceDB query.
-3. Union ranked hit IDs + neighbor IDs; a Python `set`/dict keyed by `chunk_id`
-   deduplicates overlaps.
-4. Keep original ranked scores for chunks that were ranked; mark newly added
-   chunks `is_neighbor=True`.
-5. Sort everything by document position (`source_file`, `doc_id`, `chunk_index`).
+**Why it helps:**
+- A rule or exception can be split across chunks; neighbors give surrounding
+  context so the future LLM sees more than a fragment.
+- Expanding only the top 2 keeps the context small: top 5 + at most 4 neighbors.
+- Same-document filtering avoids pulling chunks from another PDF.
+- Union by `chunk_id` prevents duplicate chunks when top hits share neighbors.
+- Document order lets the LLM read rules continuously instead of by rank.
+- Neighbors are marked `[neighbor]` in the CLI.
 
-**Why:**
-- A rule can be split across a chunk boundary; its exception or penalty may be
-  in the neighboring chunk. Expanding context helps the future LLM see the whole
-  rule instead of a fragment.
-- Only expanding the **top 2** keeps context small (usually ~7–9 chunks instead
-  of 15) while covering the most relevant hits.
-- Expanding within the same `doc_id` prevents accidentally pulling a chunk from
-  another document.
-- A single batched lookup is cheap; no repeated search loop.
-- Document order lets the LLM read rules continuously instead of hopping around
-  by rank.
-- Neighbors are marked `[neighbor]` in the CLI so it is clear which chunks were
-  retrieved directly and which were added as surrounding context.
+### 7. Output
 
-### 7. Return `SearchHit` results
+Each `SearchHit` has `chunk_id`, `doc_id`, `chunk_index`, `source_file`,
+`page_start`, `page_end`, `text`, `relevance_score`, and `is_neighbor`.
 
-Each result has:
+**No LLM/verdict layer yet.** `query` returns the context chunks that would be
+passed to an LLM.
 
-- `chunk_id`, `doc_id`, `chunk_index`
-- `source_file`, `page_start`, `page_end`
-- `text`
-- `relevance_score` (hybrid/RRF or reranker score; `0.0` for neighbor-only rows)
-- `is_neighbor`
+## Cheat sheet: what helps with what
 
-The CLI renders a context table plus each chunk's clean wrapped text.
-
-**There is no LLM/verdict layer yet.** `query` returns the context chunks that
-would eventually be passed to an LLM.
+| Piece | Helps with |
+|---|---|
+| Global recursive chunking | consistent token-sized chunks without page-edge cuts |
+| Page ranges + `chunk_index` | citations, neighbor lookup, document ordering |
+| Harrier embeddings | semantic/paraphrase retrieval |
+| BM25 FTS | exact and rare keyword matches |
+| RRF | combining two incomparable ranked lists cheaply |
+| Cross-encoder rerank | precise ordering of top candidates |
+| Neighbor expansion | surrounding rule context around the best hits |
 
 ## Code map
 
@@ -281,9 +267,7 @@ uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-h
 - **No OCR/layout parsing** — text-layer PDFs only.
 - **Single corpus** — re-ingesting overwrites the table; no multi-document
   append/upsert.
-- **No parent/section expansion** — neighbor expansion is a generic ±1 window;
-  true parent/section retrieval would need structure parsing.
-- **Chunk size not evaluated** — 512 is a baseline; build a small eval query set
-  before sweeping chunk sizes/overlap.
-- **No retrieval evaluation harness yet** — useful for comparing RRF vs
-  cross-encoder, candidate pool sizes, and chunk sizes.
+- **No parent/section expansion** — neighbor expansion is a generic ±1 window.
+- **Chunk size not evaluated** — 512 is a baseline to tune with an eval set.
+- **No retrieval eval harness yet** — needed to compare RRF vs reranker, chunk
+  sizes, and candidate counts.
