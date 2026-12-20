@@ -1,12 +1,18 @@
+import io
+import shutil
+import textwrap
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich import box
+from rich.console import Console
+from rich.table import Table
 
 from rule_proof import __version__
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.query import query_chunks
+from rule_proof.query import SearchHit, query_chunks
 from rule_proof.store import DEFAULT_DB_PATH
 
 app = typer.Typer(add_completion=False)
@@ -36,6 +42,57 @@ def ingest(
     typer.echo(f"Ingested {count} chunks into {db}")
 
 
+def _terminal_width() -> int:
+    width = shutil.get_terminal_size((100, 24)).columns
+    return max(60, min(width, 100))
+
+
+def _format_text(text: str, width: int) -> str:
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line:
+            current.append(line)
+        elif current:
+            paragraphs.append(" ".join(current))
+            current = []
+    if current:
+        paragraphs.append(" ".join(current))
+    return "\n\n".join(textwrap.fill(paragraph, width=width) for paragraph in paragraphs)
+
+
+def _page_range(hit: SearchHit) -> str:
+    if hit.page_start == hit.page_end:
+        return str(hit.page_start)
+    return f"{hit.page_start}-{hit.page_end}"
+
+
+def _render_results(hits: list[SearchHit], width: int) -> str:
+    buffer = io.StringIO()
+    console = Console(file=buffer, width=width, force_terminal=False, color_system=None)
+    table = Table(title=f"Top {len(hits)} results", box=box.ROUNDED)
+    table.add_column("#", justify="right", no_wrap=True)
+    table.add_column("Chunk ID", style="bold", overflow="fold")
+    table.add_column("Source", overflow="fold")
+    table.add_column("Pages", justify="center", no_wrap=True)
+    table.add_column("Relevance", justify="right", no_wrap=True)
+    for index, hit in enumerate(hits, start=1):
+        table.add_row(
+            str(index),
+            hit.chunk_id,
+            hit.source_file,
+            _page_range(hit),
+            f"{hit.relevance_score:.4f}",
+        )
+    console.print(table)
+    for index, hit in enumerate(hits, start=1):
+        console.print()
+        console.print(f"[bold cyan]{index}. {hit.chunk_id}[/] [dim]({hit.source_file})[/]")
+        console.print(_format_text(hit.text, width))
+    return buffer.getvalue()
+
+
 @app.command()
 def query(
     text: Annotated[str, typer.Argument(help="Query text.")],
@@ -47,17 +104,7 @@ def query(
     if not hits:
         typer.echo("No results.")
         return
-    for hit in hits:
-        pages = (
-            f"p. {hit.page_start}"
-            if hit.page_start == hit.page_end
-            else f"pp. {hit.page_start}-{hit.page_end}"
-        )
-        typer.echo(
-            f"{hit.chunk_id} ({hit.source_file}, {pages}) relevance={hit.relevance_score:.4f}"
-        )
-        typer.echo(hit.text)
-        typer.echo()
+    typer.echo(_render_results(hits, _terminal_width()), nl=False)
 
 
 def main() -> None:
