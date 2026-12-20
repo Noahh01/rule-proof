@@ -1,11 +1,14 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import lancedb
 from lancedb.rerankers import RRFReranker
 
 from rule_proof.embeddings import Embedder
+from rule_proof.reranker import Reranker
 from rule_proof.store import DEFAULT_DB_PATH, TABLE_NAME
+
+DEFAULT_CANDIDATE_LIMIT = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,7 +22,7 @@ class SearchHit:
         page_end: One-based page where the chunk ends.
         source_file: Original source file name.
         text: Chunk text.
-        relevance_score: Fused relevance score from reciprocal rank fusion.
+        relevance_score: Final ranking score from hybrid retrieval or reranking.
     """
 
     chunk_id: str
@@ -78,20 +81,62 @@ def search_chunks(
     ]
 
 
+def rerank_hits(
+    hits: list[SearchHit],
+    scores: list[float],
+    limit: int,
+) -> list[SearchHit]:
+    """Order hits by reranker score and keep the best ones.
+
+    Args:
+        hits: Candidate hits to rerank.
+        scores: One relevance score per hit.
+        limit: Maximum number of hits to return.
+
+    Returns:
+        Top hits in descending score order with updated relevance scores.
+
+    Raises:
+        ValueError: If scores and hits have different lengths.
+    """
+    if len(hits) != len(scores):
+        raise ValueError("scores must have the same length as hits")
+    ranked = sorted(
+        zip(hits, scores, strict=True),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    return [replace(hit, relevance_score=score) for hit, score in ranked[:limit]]
+
+
 def query_chunks(
     question: str,
     db_path: Path = DEFAULT_DB_PATH,
     limit: int = 5,
+    candidate_limit: int = DEFAULT_CANDIDATE_LIMIT,
 ) -> list[SearchHit]:
-    """Embed a query and run hybrid search against the local chunks table.
+    """Retrieve candidates with hybrid search, then rerank with a cross-encoder.
 
     Args:
         question: Natural-language query text.
         db_path: Local LanceDB directory.
-        limit: Maximum number of hits to return.
+        limit: Maximum number of reranked hits to return.
+        candidate_limit: Number of hybrid-search candidates to rerank.
 
     Returns:
-        Fused hits in descending relevance order.
+        Top reranked hits in descending relevance order.
     """
     embedder = Embedder.load()
-    return search_chunks(db_path, question, embedder.encode_query(question), limit=limit)
+    vector = embedder.encode_query(question)
+    del embedder
+    candidates = search_chunks(
+        db_path,
+        question,
+        vector,
+        limit=max(candidate_limit, limit),
+    )
+    if not candidates:
+        return []
+    reranker = Reranker.load()
+    scores = reranker.score(question, [hit.text for hit in candidates])
+    return rerank_hits(candidates, scores, limit)

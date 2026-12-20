@@ -28,6 +28,12 @@ Query:
                                       LanceDB RRFReranker fuses both ranked lists
                                                                │
                                                                ▼
+                                      top 20 candidates (configurable)
+                                                               │
+                                                               ▼
+                    bge-reranker-v2-m3 scores query + chunk pairs → top 5
+                                                               │
+                                                               ▼
                                       top-k chunks with source/pages/score/text
 ```
 
@@ -67,8 +73,12 @@ Hybrid search combines two retrievers and fuses their rankings:
 4. **Fusion** — LanceDB's built-in `RRFReranker` (Reciprocal Rank Fusion) merges
    both ranked lists using rank position: `score = Σ 1 / (rank + 60)`. No extra
    model, just arithmetic.
-5. **Results** — each `SearchHit` carries `chunk_id`, `source_file`, page range,
-   fused `relevance_score`, and `text`; the CLI prints them.
+5. **Rerank** — `BAAI/bge-reranker-v2-m3` (local cross-encoder) reads each
+   `(query, candidate chunk)` pair together and outputs a relevance score. It
+   scores the `--candidates` pool (default 20) and keeps the top `--limit`
+   (default 5). Runs locally after a one-time Hugging Face download.
+6. **Results** — each `SearchHit` carries `chunk_id`, `source_file`, page range,
+   reranker relevance score, and `text`; the CLI prints them.
 
 ### Code map
 
@@ -81,7 +91,8 @@ Hybrid search combines two retrievers and fuses their rankings:
 | `src/rule_proof/ingest/pipeline.py` | Ingestion orchestration |
 | `src/rule_proof/embeddings.py` | Harrier wrapper: document and query encoding |
 | `src/rule_proof/store.py` | LanceDB schema, write, FTS index creation |
-| `src/rule_proof/query.py` | Hybrid vector + BM25 + RRF search |
+| `src/rule_proof/query.py` | Hybrid vector + BM25 + RRF search and reranked results |
+| `src/rule_proof/reranker.py` | Local cross-encoder query-chunk reranker |
 
 ## Usage
 
@@ -91,8 +102,8 @@ Place source PDFs under `data/` (gitignored).
 # Ingest a rulebook PDF
 uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf
 
-# Search chunks
-uv run rule-proof query "hip-drop tackle" --limit 5
+# Search chunks: rerank 20 hybrid candidates, return top 5
+uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5
 ```
 
 ## Current limits
@@ -100,4 +111,4 @@ uv run rule-proof query "hip-drop tackle" --limit 5
 - No OCR or layout-aware PDF parsing (text-layer PDFs only).
 - No answer/verdict generation yet — query returns source chunks only.
 - One table, overwritten on each ingest; no multi-document append/upsert yet.
-- No cross-encoder reranker; RRF is the default fusion.
+- No neighbor/parent context expansion yet; reranking is the final step.

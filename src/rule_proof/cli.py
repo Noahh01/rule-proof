@@ -12,7 +12,7 @@ from rich.table import Table
 from rule_proof import __version__
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.query import SearchHit, query_chunks
+from rule_proof.query import DEFAULT_CANDIDATE_LIMIT, SearchHit, query_chunks
 from rule_proof.store import DEFAULT_DB_PATH
 
 app = typer.Typer(add_completion=False)
@@ -98,9 +98,13 @@ def query(
     text: Annotated[str, typer.Argument(help="Query text.")],
     db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
     limit: Annotated[int, typer.Option(help="Maximum number of results.")] = 5,
+    candidates: Annotated[
+        int,
+        typer.Option(help="Number of hybrid-search candidates to rerank."),
+    ] = DEFAULT_CANDIDATE_LIMIT,
 ) -> None:
     """Search the local LanceDB store for matching chunks."""
-    hits = query_chunks(text, db_path=db, limit=limit)
+    hits = query_chunks(text, db_path=db, limit=limit, candidate_limit=candidates)
     if not hits:
         typer.echo("No results.")
         return
