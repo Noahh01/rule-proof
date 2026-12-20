@@ -18,6 +18,7 @@ class ChunkRecord(BaseModel):
     Attributes:
         chunk_id: Unique chunk identifier.
         doc_id: Source document identifier.
+        chunk_index: Zero-based position of the chunk within its document.
         page_start: One-based page where the chunk starts.
         page_end: One-based page where the chunk ends.
         source_file: Original source file name.
@@ -27,6 +28,7 @@ class ChunkRecord(BaseModel):
 
     chunk_id: str
     doc_id: str
+    chunk_index: int = Field(ge=0)
     page_start: int = Field(ge=1)
     page_end: int = Field(ge=1)
     source_file: str
@@ -50,6 +52,7 @@ def chunks_schema() -> pa.Schema:
         [
             pa.field("chunk_id", pa.string(), nullable=False),
             pa.field("doc_id", pa.string(), nullable=False),
+            pa.field("chunk_index", pa.int32(), nullable=False),
             pa.field("page_start", pa.int32(), nullable=False),
             pa.field("page_end", pa.int32(), nullable=False),
             pa.field("source_file", pa.string(), nullable=False),

@@ -12,6 +12,7 @@ def _record(**overrides: object) -> ChunkRecord:
     data: dict[str, object] = {
         "chunk_id": "doc-00000",
         "doc_id": "doc",
+        "chunk_index": 0,
         "page_start": 1,
         "page_end": 2,
         "source_file": "doc.pdf",
@@ -29,6 +30,7 @@ def test_write_chunks_creates_minimal_table(tmp_path: Path) -> None:
     assert table.schema.names == [
         "chunk_id",
         "doc_id",
+        "chunk_index",
         "page_start",
         "page_end",
         "source_file",

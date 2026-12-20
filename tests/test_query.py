@@ -3,14 +3,22 @@ from pathlib import Path
 import pytest
 
 from rule_proof.embeddings import VECTOR_DIM
-from rule_proof.query import SearchHit, rerank_hits, search_chunks
+from rule_proof.query import SearchHit, expand_neighbors, rerank_hits, search_chunks
 from rule_proof.store import ChunkRecord, write_chunks
 
 
-def _record(chunk_id: str, text: str, vector: list[float]) -> ChunkRecord:
+def _record(
+    chunk_id: str,
+    text: str,
+    vector: list[float],
+    *,
+    chunk_index: int = 0,
+    doc_id: str = "doc",
+) -> ChunkRecord:
     return ChunkRecord(
         chunk_id=chunk_id,
-        doc_id="doc",
+        doc_id=doc_id,
+        chunk_index=chunk_index,
         page_start=1,
         page_end=1,
         source_file="doc.pdf",
@@ -43,15 +51,24 @@ def test_search_chunks_requires_ingested_table(tmp_path: Path) -> None:
         search_chunks(tmp_path, "query", [0.0] * VECTOR_DIM)
 
 
-def _hit(chunk_id: str, score: float) -> SearchHit:
+def _hit(
+    chunk_id: str,
+    score: float,
+    *,
+    chunk_index: int = 0,
+    doc_id: str = "doc",
+    is_neighbor: bool = False,
+) -> SearchHit:
     return SearchHit(
         chunk_id=chunk_id,
-        doc_id="doc",
+        doc_id=doc_id,
+        chunk_index=chunk_index,
         page_start=1,
         page_end=1,
         source_file="doc.pdf",
         text=f"text {chunk_id}",
         relevance_score=score,
+        is_neighbor=is_neighbor,
     )
 
 
@@ -67,3 +84,34 @@ def test_rerank_hits_orders_by_score_and_limits() -> None:
 def test_rerank_hits_requires_one_score_per_hit() -> None:
     with pytest.raises(ValueError, match="same length"):
         rerank_hits([_hit("a", 0.1)], [0.1, 0.2], limit=1)
+
+
+def test_expand_neighbors_adds_adjacent_chunks_for_top_hits_only(tmp_path: Path) -> None:
+    vector = [0.0] * VECTOR_DIM
+    write_chunks(
+        tmp_path,
+        [
+            _record(f"doc-{index:05d}", f"text {index}", vector, chunk_index=index)
+            for index in range(4)
+        ]
+        + [_record("other-00001", "other text", vector, chunk_index=1, doc_id="other")],
+    )
+    hits = [
+        _hit("doc-00002", 0.9, chunk_index=2),
+        _hit("doc-00003", 0.4, chunk_index=3),
+    ]
+
+    expanded = expand_neighbors(tmp_path, hits, limit=1, window=1)
+
+    assert [hit.chunk_id for hit in expanded] == ["doc-00001", "doc-00002", "doc-00003"]
+    assert expanded[0].is_neighbor
+    assert expanded[1].relevance_score == 0.9
+    assert not expanded[1].is_neighbor
+    assert expanded[2].relevance_score == 0.4
+    assert not expanded[2].is_neighbor
+
+
+def test_expand_neighbors_disabled_returns_ranked_hits() -> None:
+    hits = [_hit("doc-00002", 0.9, chunk_index=2)]
+
+    assert expand_neighbors(Path("missing"), hits, window=0) == hits

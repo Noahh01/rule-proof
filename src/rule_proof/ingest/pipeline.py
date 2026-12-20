@@ -37,6 +37,7 @@ def ingest_pdf(
         ChunkRecord(
             chunk_id=f"{doc_id}-{index:05d}",
             doc_id=doc_id,
+            chunk_index=index,
             page_start=chunk.page_start,
             page_end=chunk.page_end,
             source_file=source_file,

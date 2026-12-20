@@ -7,12 +7,18 @@ from typing import Annotated
 import typer
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from rule_proof import __version__
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.query import DEFAULT_CANDIDATE_LIMIT, SearchHit, query_chunks
+from rule_proof.query import (
+    DEFAULT_CANDIDATE_LIMIT,
+    DEFAULT_NEIGHBOR_HITS,
+    SearchHit,
+    query_chunks,
+)
 from rule_proof.store import DEFAULT_DB_PATH
 
 app = typer.Typer(add_completion=False)
@@ -71,24 +77,29 @@ def _page_range(hit: SearchHit) -> str:
 def _render_results(hits: list[SearchHit], width: int) -> str:
     buffer = io.StringIO()
     console = Console(file=buffer, width=width, force_terminal=False, color_system=None)
-    table = Table(title=f"Top {len(hits)} results", box=box.ROUNDED)
+    table = Table(title=f"Context ({len(hits)} chunks)", box=box.ROUNDED)
     table.add_column("#", justify="right", no_wrap=True)
     table.add_column("Chunk ID", style="bold", overflow="fold")
     table.add_column("Source", overflow="fold")
     table.add_column("Pages", justify="center", no_wrap=True)
     table.add_column("Relevance", justify="right", no_wrap=True)
     for index, hit in enumerate(hits, start=1):
+        relevance = "neighbor" if hit.is_neighbor else f"{hit.relevance_score:.4f}"
         table.add_row(
             str(index),
             hit.chunk_id,
             hit.source_file,
             _page_range(hit),
-            f"{hit.relevance_score:.4f}",
+            relevance,
         )
     console.print(table)
     for index, hit in enumerate(hits, start=1):
+        marker = " [neighbor]" if hit.is_neighbor else ""
         console.print()
-        console.print(f"[bold cyan]{index}. {hit.chunk_id}[/] [dim]({hit.source_file})[/]")
+        console.print(
+            f"[bold cyan]{index}. {escape(hit.chunk_id)}[/] "
+            f"[dim]({escape(hit.source_file)}){escape(marker)}[/]"
+        )
         console.print(_format_text(hit.text, width))
     return buffer.getvalue()
 
@@ -102,9 +113,19 @@ def query(
         int,
         typer.Option(help="Number of hybrid-search candidates to rerank."),
     ] = DEFAULT_CANDIDATE_LIMIT,
+    neighbor_hits: Annotated[
+        int,
+        typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
+    ] = DEFAULT_NEIGHBOR_HITS,
 ) -> None:
     """Search the local LanceDB store for matching chunks."""
-    hits = query_chunks(text, db_path=db, limit=limit, candidate_limit=candidates)
+    hits = query_chunks(
+        text,
+        db_path=db,
+        limit=limit,
+        candidate_limit=candidates,
+        neighbor_hits=neighbor_hits,
+    )
     if not hits:
         typer.echo("No results.")
         return

@@ -34,7 +34,10 @@ Query:
                     bge-reranker-v2-m3 scores query + chunk pairs → top 5
                                                                │
                                                                ▼
-                                      top-k chunks with source/pages/score/text
+          expand top 2 hits with ±1 neighbor chunks (same doc, deduped)
+                                                               │
+                                                               ▼
+                     context chunks in document order (marked ranked/neighbor)
 ```
 
 ### Ingestion (`rule-proof ingest`)
@@ -44,16 +47,17 @@ Query:
 2. **Chunk** — Chonkie `RecursiveChunker` splits the stream using Harrier's
    tokenizer (max 512 tokens per chunk), falling back through
    paragraph → sentence → word → token boundaries.
-3. **Page ranges** — each chunk records the inclusive pages it covers:
-   `page_start`, `page_end`, derived from character offsets in the joined text.
+3. **Page ranges** — each chunk records its zero-based position in the document
+   (`chunk_index`) and the inclusive pages it covers (`page_start`, `page_end`),
+   derived from character offsets in the joined text.
 4. **Embed** — Harrier (`microsoft/harrier-oss-v1-0.6b`) turns each chunk into a
    normalized 1024-dimensional vector. Chunks are embedded as raw text with no
    instruction prefix. Model runs locally after a one-time Hugging Face download.
 5. **Store** — LanceDB table `chunks` in `data/lancedb`, plus a full-text
    (BM25) index on `text` (`table.create_index("text", config=FTS())`).
 
-Chunk fields: `chunk_id`, `doc_id`, `page_start`, `page_end`, `source_file`,
-`text`, `vector`.
+Chunk fields: `chunk_id`, `doc_id`, `chunk_index`, `page_start`, `page_end`,
+`source_file`, `text`, `vector`.
 
 Re-running `ingest` **overwrites** the whole table (single corpus for now).
 
@@ -77,8 +81,13 @@ Hybrid search combines two retrievers and fuses their rankings:
    `(query, candidate chunk)` pair together and outputs a relevance score. It
    scores the `--candidates` pool (default 20) and keeps the top `--limit`
    (default 5). Runs locally after a one-time Hugging Face download.
-6. **Results** — each `SearchHit` carries `chunk_id`, `source_file`, page range,
-   reranker relevance score, and `text`; the CLI prints them.
+6. **Neighbor expansion** — for the top `--neighbor-hits` (default 2) ranked
+   hits, fetch adjacent chunks (`±1` within the same `doc_id`), union them by
+   `chunk_id`, and dedupe. This is one filtered LanceDB lookup, then everything
+   is ordered by document position (`chunk_index`). Neighbors are marked
+   `[neighbor]` in the CLI.
+7. **Results** — each `SearchHit` carries `chunk_id`, `source_file`, page range,
+   score (`neighbor` for expanded chunks), and `text`; the CLI prints them.
 
 ### Code map
 
@@ -91,7 +100,7 @@ Hybrid search combines two retrievers and fuses their rankings:
 | `src/rule_proof/ingest/pipeline.py` | Ingestion orchestration |
 | `src/rule_proof/embeddings.py` | Harrier wrapper: document and query encoding |
 | `src/rule_proof/store.py` | LanceDB schema, write, FTS index creation |
-| `src/rule_proof/query.py` | Hybrid vector + BM25 + RRF search and reranked results |
+| `src/rule_proof/query.py` | Hybrid search, reranking, and neighbor expansion |
 | `src/rule_proof/reranker.py` | Local cross-encoder query-chunk reranker |
 
 ## Usage
@@ -102,8 +111,8 @@ Place source PDFs under `data/` (gitignored).
 # Ingest a rulebook PDF
 uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf
 
-# Search chunks: rerank 20 hybrid candidates, return top 5
-uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5
+# Search chunks: rerank 20 candidates, keep top 5, expand neighbors of top 2
+uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-hits 2
 ```
 
 ## Current limits
@@ -111,4 +120,5 @@ uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5
 - No OCR or layout-aware PDF parsing (text-layer PDFs only).
 - No answer/verdict generation yet — query returns source chunks only.
 - One table, overwritten on each ingest; no multi-document append/upsert yet.
-- No neighbor/parent context expansion yet; reranking is the final step.
+- No parent/section expansion yet; neighbor expansion uses a fixed ±1 window
+  around the top `--neighbor-hits` hits.
