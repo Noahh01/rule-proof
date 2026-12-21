@@ -33,18 +33,18 @@ Design principles:
 - **Local models only** — Harrier for embeddings, `bge-reranker-v2-m3` for
   reranking.
 
-### Coming back to this later
+### Overview
 
 Start here, then use the tables as a refresher.
 
-**30-second version.** Ingest turns a PDF into one local LanceDB table: page
+**Summary.** Ingest turns a PDF into one local LanceDB table: page
 text → joined stream → global chunks (≤512 tokens) → Harrier vectors plus page
 metadata, with a BM25 index. A query runs vector search and BM25, fuses their
 rankings with RRF into 20 candidates, reranks to 5 with a cross-encoder, and adds
 ±1 neighbor chunks around the top 2. `ask` sends that context to an LLM. Memory
 hook: **PDF → chunks → two retrievers → RRF → rerank → neighbors → answer.**
 
-**Worked example: "What is a hip-drop tackle?"**
+**Example: "What is a hip-drop tackle?"**
 
 1. Harrier embeds the question with its `web_search_query` prefix; BM25 matches
    the exact phrase `hip-drop tackle`.
@@ -56,7 +56,7 @@ hook: **PDF → chunks → two retrievers → RRF → rerank → neighbors → a
 5. Neighbor expansion adds the chunks before and after it, so the LLM sees the
    full rule and its penalty instead of a fragment.
 
-**The steps, in order**
+**Pipeline stages**
 
 Ingest:
 
@@ -84,7 +84,7 @@ Query:
 `ask` uses the same retrieval, formats those hits with source/pages/chunk ID, and
 makes one LLM call. There is no multi-turn chat layer yet.
 
-**Where to look**
+**Module map**
 
 | Task | Files |
 |---|---|
@@ -96,7 +96,7 @@ makes one LLM call. There is no multi-turn chat layer yet.
 | LLM answer | `src/rule_proof/llm.py` |
 | Retrieval metrics | `src/rule_proof/eval.py` |
 
-**Traps**
+**Caveats**
 
 - RRF runs **before** the top 20; the 20 candidates are already fused.
 - Page fields are metadata: a chunk can cross a page boundary.
@@ -176,16 +176,16 @@ uv run rule-proof eval
 uv run rule-proof eval --limit 5 --candidates 20
 ```
 
-### Coming back to this later
+### Overview
 
 Start here, then use the sections below as a refresher.
 
-**30-second version.** Each case is a question with graded pages: expected = 2,
+**Summary.** Each case is a question with graded pages: expected = 2,
 related = 1, everything else = 0. Retrieval is scored on the top k (default 5).
 Memory hook: **Recall = found it · MRR = found it fast · nDCG = ranked it well ·
 CI = is the difference real?**
 
-**Worked example.** Case: expected `[50]`, related `[49]`. A perfect score needs
+**Example.** Case: expected `[50]`, related `[49]`. A perfect score needs
 p. 50 at #1; p. 49 is useful but not conclusive.
 
 | Ranking | Recall@5 | MRR@5 | nDCG@5 |
@@ -211,14 +211,14 @@ A chunk covering several labeled pages counts each page once, at its first
 appearance. Neighbor expansion is excluded from ranked metrics so the comparison
 stays about retrieval ordering.
 
-**How to read a report, in order.**
+**Reading the report.**
 
 1. **Candidate recall@20** — if it is low, fix retrieval before touching the reranker.
 2. **Summary** — nDCG is the headline. Compare `Hybrid` vs `Hybrid + Rerank`; the
    bootstrap CI resamples per-query deltas. If it spans 0, call it a tie.
 3. **Per Query** — find the misses and regressions. That table is where fixes come from.
 
-**Traps.**
+**Caveats.**
 
 - Don't tune against all 108 cases — hold some out.
 - Don't call a small positive delta a win if the CI spans 0.
