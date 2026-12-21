@@ -1,0 +1,555 @@
+cases:
+  - id: facemask_foul
+    query: "What makes grasping an opponent's facemask a foul?"
+    expected_pages: [50]
+    notes: "Article 15: twisting, pulling, or turning the facemask or helmet opening."
+
+  - id: hip_drop_tackle
+    query: "What is a hip-drop tackle?"
+    expected_pages: [50]
+    notes: "Article 18 defines the hip-drop tackle foul."
+
+  - id: roughing_the_passer
+    query: "What is roughing the passer and what is the penalty?"
+    expected_pages: [48, 49]
+    notes: "Article 11 spans pages 48 and 49, including the penalty."
+
+  - id: defensive_holding
+    query: "What is defensive holding?"
+    expected_pages: [32, 46]
+    notes: "Rule 8 Article 6 (p. 32) and Rule 12 Article 6 (p. 46) both define defensive holding."
+
+  - id: offensive_holding
+    query: "When is offensive holding called?"
+    expected_pages: [45]
+    related_pages: [46]
+    notes: "Article 3(c) on p. 45; blocking-note exceptions continue on p. 46."
+
+  - id: false_start
+    query: "What is a false start?"
+    expected_pages: [27]
+    notes: "Article 2 defines a false start before the snap."
+
+  - id: neutral_zone_infraction
+    query: "What is a neutral zone infraction?"
+    expected_pages: [27, 28]
+    notes: "Article 4 starts on page 27 and lists the conditions on page 28."
+
+  - id: delay_of_game
+    query: "How long does the offense have on the 40-second play clock before delay of game?"
+    expected_pages: [13]
+    related_pages: [14]
+    notes: "Rule 4 Section 6 Article 1 on p. 13; other play-clock rules continue on p. 14."
+
+  - id: intentional_grounding
+    query: "What is intentional grounding?"
+    expected_pages: [31]
+    related_pages: [30]
+    notes: "Rule 8 Section 2 Article 1 on p. 31; p. 30 describes when grounding rules apply."
+
+  - id: illegal_formation
+    query: "What is illegal formation by the offense?"
+    expected_pages: [28]
+    notes: "Section 5 Article 1 and its penalty are on page 28."
+
+  - id: chop_block
+    query: "What is a chop block?"
+    expected_pages: [47]
+    notes: "Rule 12 Section 2 Article 5 defines a chop block."
+
+  - id: clipping
+    query: "What is clipping?"
+    expected_pages: [46]
+    notes: "Rule 12 Section 2 Article 1 defines clipping."
+
+  - id: unnecessary_roughness
+    query: "What is unnecessary roughness?"
+    expected_pages: [47, 48]
+    notes: "Article 8 starts on page 47 and continues with examples and penalty on page 48."
+
+  - id: defenseless_player
+    query: "What protections apply to a player in a defenseless posture?"
+    expected_pages: [48]
+    related_pages: [30, 49]
+    notes: "Article 9 on p. 48; related applications on p. 30 (catch) and p. 49 (passer)."
+
+  - id: taunting
+    query: "What is prohibited as taunting or baiting?"
+    expected_pages: [50]
+    related_pages: [51, 52]
+    notes: "Article 1(c) on p. 50; penalty and automatic disqualification follow on pp. 51-52."
+
+  - id: pass_interference
+    query: "What is pass interference?"
+    expected_pages: [33]
+    notes: "Rule 8 Section 5 Article 1 defines pass interference."
+
+  - id: ineligible_downfield
+    query: "When is an ineligible offensive player illegally downfield?"
+    expected_pages: [32]
+    notes: "Rule 8 Section 3 Article 1 covers ineligible players downfield."
+
+  - id: replay_challenges
+    query: "How many challenges does each team have in instant replay?"
+    expected_pages: [60]
+    notes: "Rule 15 Section 1 Article 1 covers coach challenges."
+
+  - id: overtime
+    query: "How long is the overtime period in a regular season game?"
+    expected_pages: [65]
+    notes: "Rule 16 Section 1 Article 3 covers regular-season overtime."
+
+  - id: safety
+    query: "When is a safety awarded?"
+    expected_pages: [44]
+    notes: "Rule 11 Section 5 Article 1 defines a safety."
+
+  - id: game_length
+    query: "How long is an NFL game and how many periods are there?"
+    expected_pages: [11]
+    notes: "Rule 4 Section 1 Article 1: 60 minutes in four 15-minute periods."
+
+  - id: halftime
+    query: "How long is halftime?"
+    expected_pages: [11]
+    notes: "Rule 4 Section 1 Article 3 sets a 13-minute halftime."
+
+  - id: team_timeouts
+    query: "How many timeouts is each team allowed in a half?"
+    expected_pages: [12]
+    notes: "Rule 4 Section 5 Article 1 Item 1: three charged team timeouts per half."
+
+  - id: scoring_values
+    query: "How many points are a touchdown, field goal, and safety worth?"
+    expected_pages: [42]
+    notes: "Rule 11 Section 1 Article 2 lists scoring values."
+
+  - id: try_scoring
+    query: "How many points can a team score on a Try?"
+    expected_pages: [42]
+    notes: "Rule 11 Section 3 Articles 1-2: one or two points."
+
+  - id: fair_catch
+    query: "What is a fair catch?"
+    expected_pages: [40]
+    notes: "Rule 10 Section 2 Article 1 defines a fair catch."
+
+  - id: kick_catch_interference
+    query: "What is interference with the opportunity to catch a kick?"
+    expected_pages: [40]
+    notes: "Rule 10 Section 1 Article 1 covers kick-catch interference."
+
+  - id: touchback
+    query: "When is a touchback awarded?"
+    expected_pages: [44]
+    notes: "Rule 11 Section 6 Articles 1-2 define touchbacks and situations."
+
+  - id: illegal_forward_pass
+    query: "What makes a forward pass illegal?"
+    expected_pages: [30]
+    notes: "Rule 8 Section 1 Article 2 Item 1 lists illegal forward passes."
+
+  - id: completed_pass
+    query: "When is a forward pass complete?"
+    expected_pages: [30]
+    notes: "Rule 8 Section 1 Article 3 gives the completion criteria."
+
+  - id: fumble
+    query: "What is a fumble?"
+    expected_pages: [3, 34]
+    notes: "Rule 3 Section 2 Article 5 and Rule 8 Section 7 Article 3 define a fumble."
+
+  - id: blindside_block
+    query: "What is an illegal blindside block?"
+    expected_pages: [47]
+    notes: "Rule 12 Section 2 Article 7 defines the blindside block foul."
+
+  - id: horse_collar_tackle
+    query: "What is a horse-collar tackle?"
+    expected_pages: [50]
+    notes: "Article 16 defines the horse-collar tackle foul."
+
+  - id: roughing_the_kicker
+    query: "What is roughing the kicker?"
+    expected_pages: [49]
+    notes: "Rule 12 Section 2 Article 12 defines roughing the kicker and its penalty."
+
+  - id: illegal_contact
+    query: "What is illegal contact by the defense?"
+    expected_pages: [32]
+    notes: "Rule 8 Section 4 Articles 1-4 and penalty cover illegal contact."
+
+  - id: field_dimensions
+    query: "How long and wide is an NFL playing field?"
+    expected_pages: [1]
+    notes: "Rule 1 Section 1 Article 1: 360 feet long and 160 feet wide."
+
+  - id: ball_inflation
+    query: "What air pressure must an NFL football have?"
+    expected_pages: [2]
+    notes: "Rule 2 Section 1: inflated to 12.5 to 13.5 pounds."
+
+  - id: game_officials
+    query: "How many officials work an NFL game?"
+    expected_pages: [70]
+    notes: "Rule 19 Section 1 Article 1 lists the seven game officials."
+
+  - id: officials_jurisdiction
+    query: "When does the officials' jurisdiction begin before kickoff?"
+    expected_pages: [70]
+    notes: "Rule 19 Section 1 Article 2: 100 minutes before scheduled kickoff."
+
+  - id: team_captains
+    query: "How many captains can each team designate before kickoff?"
+    expected_pages: [69]
+    related_pages: [11]
+    notes: "Rule 18 Article 1: maximum six captains; p. 11 also caps coin-toss captains at six."
+
+  - id: coin_toss_caller
+    query: "Which team calls heads or tails at the pregame coin toss?"
+    expected_pages: [11]
+    related_pages: [69]
+    notes: "Rule 4 Section 2 Article 2: visiting team captain calls; p. 69 adds one-captain declaration."
+
+  - id: coach_to_player_cutoff
+    query: "When is coach-to-player helmet communication shut off?"
+    expected_pages: [18]
+    notes: "Rule 5 Section 3 Article 3: when the play clock reaches 15 seconds or the ball is snapped."
+
+  - id: quarterback_jersey_numbers
+    query: "Which jersey numbers may a quarterback wear?"
+    expected_pages: [16]
+    notes: "Rule 5 Section 1 Article 2: quarterbacks wear 0-19."
+
+  - id: too_many_players
+    query: "What is the penalty for having more than 11 players in the formation before the snap?"
+    expected_pages: [16]
+    notes: "Rule 5 Section 1 Article 1: loss of five yards from the succeeding spot."
+
+  - id: designated_holder_twelfth_player
+    query: "Can the designated holder be a 12th player on the field during a kickoff?"
+    expected_pages: [16, 22]
+    notes: "Rule 5-1-1 exception and Rule 6-1-1 note both allow the designated holder as a non-player 12th person."
+
+  - id: kickoff_restraining_line
+    query: "Where is the kicker's restraining line for a kickoff?"
+    expected_pages: [22]
+    notes: "Rule 6 Section 1 Article 2: kicking team's 35-yard line; 20-yard line for a safety kick."
+
+  - id: onside_kick_declaration
+    query: "When must a team declare an onside kick to the referee?"
+    expected_pages: [23]
+    notes: "Rule 6 Section 1 Article 6: notify the Referee before the play clock starts."
+
+  - id: free_kick_out_of_bounds
+    query: "What are the receiving team's options if a kickoff goes out of bounds?"
+    expected_pages: [25]
+    notes: "Rule 6 Section 2 Article 4: 25 yards from the kick (30 on a safety kick), the out-of-bounds spot, or the short landing spot."
+
+  - id: wedge_block
+    query: "What is an illegal wedge block on a kickoff?"
+    expected_pages: [24]
+    notes: "Rule 6 Section 2 Article 1: two or more players shoulder-to-shoulder within two yards moving forward together; contact not required."
+
+  - id: double_team_block
+    query: "When is a double team block legal on a kickoff?"
+    expected_pages: [24]
+    notes: "Rule 6 Section 2 Article 1(c): only players initially lined up in the setup zone at the kick."
+
+  - id: runner_slide
+    query: "When is the ball dead if a runner slides feet first?"
+    expected_pages: [26]
+    notes: "Rule 7 Section 2 Article 1(d): dead when the runner touches the ground with anything other than hands or feet."
+
+  - id: airborne_forward_progress
+    query: "Where is forward progress spotted when an airborne receiver catches a pass and is driven backward?"
+    expected_pages: [27]
+    notes: "Rule 7 Section 3 Article 3: spot of the initial contact after the receiver established control in the air."
+
+  - id: offensive_set_one_second
+    query: "How long must all offensive players be set before the snap?"
+    expected_pages: [28]
+    notes: "Rule 7 Section 4 Article 6: complete stop and set simultaneously for at least one full second."
+
+  - id: snap_procedure
+    query: "How must the snapper start the snap?"
+    expected_pages: [29]
+    notes: "Rule 7 Section 6 Article 3: ball on the ground, long axis at right angles, one quick continuous motion."
+
+  - id: punt_formation_defense
+    query: "Where must a defender within one yard of the line stand during a punt?"
+    expected_pages: [36]
+    notes: "Rule 9 Section 1 Article 3: entire body outside the snapper's shoulder pads at the snap."
+
+  - id: first_touching_punt
+    query: "What happens if the kicking team is first to touch a punt beyond the line of scrimmage?"
+    expected_pages: [37]
+    notes: "Rule 9 Section 2 Article 2: first touching is a violation; receivers may take the spot of first touching or the dead-ball spot."
+
+  - id: punt_own_goal_post
+    query: "What happens if a punt hits the kicking team's own goal post?"
+    expected_pages: [38]
+    notes: "Rule 9 Section 4 Article 3: the ball is dead and it is a safety."
+
+  - id: field_goal_conditions
+    query: "What conditions must be met for a successful field goal?"
+    expected_pages: [43]
+    notes: "Rule 11 Section 4 Article 1: kick type, no ground/offensive touch before the goal, entire ball through the goal."
+
+  - id: missed_field_goal_spot
+    query: "Where does the receiving team take over after a missed field goal?"
+    expected_pages: [43]
+    notes: "Rule 11 Section 4 Article 2: 20-yard line if kicked inside the 20; spot of the kick if from the 20 or beyond."
+
+  - id: fair_catch_signal
+    query: "What is a valid fair catch signal?"
+    expected_pages: [40]
+    notes: "Rule 10 Section 2 Article 2 Item 1: fully extend one arm above the helmet and wave it side to side while the kick is in flight."
+
+  - id: fair_catch_interference_penalty
+    query: "What is the penalty for interference with a fair catch?"
+    expected_pages: [40]
+    notes: "Rule 10 Section 1 Article 1: 15 yards from the spot of the foul; a fair catch is awarded even if the ball is not caught."
+
+  - id: invalid_fair_catch_signal
+    query: "What is an invalid fair catch signal and its penalty?"
+    expected_pages: [40]
+    notes: "Rule 10 Section 2 Article 2 Item 2: hands raised above the shoulders otherwise; loss of five yards from the spot of the signal."
+
+  - id: fair_catch_extend_half
+    query: "Can the receiving team extend a half after a fair catch?"
+    expected_pages: [41]
+    related_pages: [15]
+    notes: "Rule 10 Section 2 Article 5: may extend with a fair catch kick, not a snap; Rule 4-8-2(e) mirrors this."
+
+  - id: try_kick_tee
+    query: "Is a tee allowed on a Try kick?"
+    expected_pages: [42]
+    notes: "Rule 11 Section 3 Article 2(a): an artificial or manufactured tee is not permitted on a Try kick."
+
+  - id: try_ball_spot
+    query: "Where is the ball spotted for a Try kick versus a Try by pass or run?"
+    expected_pages: [42]
+    notes: "Rule 11 Section 3 Article 1: 15 yards for a kick, two yards for a pass or run."
+
+  - id: half_distance_penalty
+    query: "What is the half-distance rule for penalties?"
+    expected_pages: [55]
+    notes: "Rule 14 Section 2 Article 1: cap a distance penalty at half the distance to the offender's goal line."
+
+  - id: touchdown_personal_foul
+    query: "Where is a defensive personal foul enforced when the offense scores a touchdown?"
+    expected_pages: [55]
+    related_pages: [42]
+    notes: "Rule 14 Section 2 Article 3: enforced on the Try; p. 42 describes the Try."
+
+  - id: presnap_foul_enforcement
+    query: "Where is a foul before the snap enforced?"
+    expected_pages: [56]
+    notes: "Rule 14 Section 4 Article 1 Item 1: succeeding spot, down remains the same unless enforcement results in a first down."
+
+  - id: dead_ball_foul_enforcement
+    query: "Where is a dead ball foul enforced?"
+    expected_pages: [58]
+    notes: "Rule 14 Section 4 Article 9: succeeding spot and the down counts."
+
+  - id: clean_hands_double_foul
+    query: "What does clean hands mean in a double foul with a change of possession?"
+    expected_pages: [59]
+    notes: "Rule 14 Section 5 Article 2: team last gaining possession keeps the ball if it did not foul before gaining possession."
+
+  - id: combination_penalty
+    query: "Which fouls carry both a distance penalty and loss of down?"
+    expected_pages: [54]
+    notes: "Rule 14 Section 1 Article 2 Item 2 lists the combination penalties."
+
+  - id: decline_penalty
+    query: "Can a team decline a penalty?"
+    expected_pages: [54]
+    notes: "Rule 14 Section 1 Article 1: yes unless expressly prohibited; distance may be declined even if the penalty is accepted."
+
+  - id: third_challenge
+    query: "How can a coach get a third instant replay challenge?"
+    expected_pages: [60]
+    notes: "Rule 15 Section 1 Article 1(f): successful on at least one of the first two challenges; a fourth is not permitted."
+
+  - id: replay_two_minute_warning
+    query: "Who initiates replay reviews after the two-minute warning?"
+    expected_pages: [60]
+    notes: "Rule 15 Section 1 Article 2: the Replay Official reviews plays beginning after the two-minute warning."
+
+  - id: replay_incomplete_to_catch
+    query: "Where is the ball spotted when replay changes an incomplete pass to a catch?"
+    expected_pages: [61]
+    notes: "Rule 15 Section 3 Article 2 Item 1 Note 1: spot where the second foot or body part touched ground with control; no advance."
+
+  - id: penalty_reviewable
+    query: "Is the spot of a foul reviewable in instant replay?"
+    expected_pages: [61, 64]
+    notes: "Rule 15 Section 3 Article 1(h) and Section 7 Article 1 list spot of a foul and penalty administration as reviewable."
+
+  - id: momentum_review
+    query: "Is a ruling that a player's momentum carried him into the end zone reviewable?"
+    expected_pages: [62]
+    notes: "Rule 15 Section 3 Article 4 Item 2: momentum spot is reviewable, but whether momentum caused entry into the end zone is not."
+
+  - id: playoff_overtime
+    query: "How long is overtime in a playoff game?"
+    expected_pages: [65]
+    notes: "Rule 16 Section 1 Article 4: 15-minute extra period, with additional periods if still tied."
+
+  - id: overtime_timeouts
+    query: "How many timeouts does each team get in a regular-season overtime period?"
+    expected_pages: [12, 65]
+    notes: "Rule 4 Section 5 Article 1 Item 1 and Rule 16 Section 1 Article 3(e): two timeouts."
+
+  - id: overtime_challenges
+    query: "Can coaches challenge plays during overtime?"
+    expected_pages: [66]
+    related_pages: [60]
+    notes: "Rule 16 Section 1 Article 8(d): coaches' challenges are not allowed; the Replay Official initiates reviews."
+
+  - id: palpably_unfair_act
+    query: "What can the referee do for a palpably unfair act by a player?"
+    expected_pages: [51]
+    notes: "Rule 12 Section 3 Article 4: offender may be disqualified, an equitable distance penalty enforced, and a score awarded."
+
+  - id: helmet_removal
+    query: "What is the penalty for removing your helmet during a celebration?"
+    expected_pages: [51]
+    notes: "Rule 12 Section 3 Article 1(h): 15 yards unsportsmanlike conduct; disqualification if flagrant."
+
+  - id: goaltending
+    query: "What is goaltending on a field goal and what can the referee award?"
+    expected_pages: [51]
+    notes: "Rule 12 Section 3 Article 1(s): leaping above the crossbar to deflect a kick; referee may award three points for a palpably unfair act."
+
+  - id: bench_credentials
+    query: "How many bench credentials are issued to home and visiting clubs?"
+    expected_pages: [53]
+    notes: "Rule 13 Section 1 Article 3: maximum 27 for the home club and 25 for the visiting club."
+
+  - id: illegal_bat
+    query: "What is an illegal bat?"
+    expected_pages: [52]
+    notes: "Rule 12 Section 5 Article 1: batting or punching a loose ball toward the opponent's goal line and other prohibited bats."
+
+  - id: automatic_disqualification
+    query: "When is a player automatically disqualified after two unsportsmanlike conduct fouls?"
+    expected_pages: [52]
+    related_pages: [51]
+    notes: "Rule 12 Section 4 Article 1: two listed unsportsmanlike fouls in the same game; Rule 12-3 penalty also notes disqualification."
+
+  - id: illegal_kick_ball
+    query: "What is the penalty for deliberately kicking a loose ball?"
+    expected_pages: [52]
+    notes: "Rule 12 Section 5 Article 2: loss of 10 yards; loss of down as well if Team A fouls before a possession change."
+
+  - id: tinted_eye_shields
+    query: "Are tinted eye shields allowed?"
+    expected_pages: [19]
+    notes: "Rule 5 Section 4 Article 1 Item 1: only with medical documentation and League office approval."
+
+  - id: adhesive_substances
+    query: "What happens if a player is suspended for adhesive or slippery substances?"
+    expected_pages: [21]
+    related_pages: [20]
+    notes: "Rule 5 Section 4 Penalties Note 1: must remain out one play even with a timeout, two-minute warning, or period end; prohibited on p. 20."
+
+  - id: repeat_equipment_violation
+    query: "What is the penalty for a repeated equipment or uniform violation?"
+    expected_pages: [21]
+    notes: "Rule 5 Section 4 Penalties (f): disqualification from the game."
+
+  - id: exhausted_timeout
+    query: "What happens if a team asks for a timeout after using all its timeouts?"
+    expected_pages: [12]
+    related_pages: [14]
+    notes: "Rule 4 Section 5 Article 1 Item 3: loss of five yards for delay of game and the timeout is charged; Rule 4-6-5(g) lists it as delay of game."
+
+  - id: play_clock_25
+    query: "When is the 25-second play clock used?"
+    expected_pages: [13, 14]
+    notes: "Rule 4 Section 6 Article 2: administrative stoppages begin on p. 13 and the list continues on p. 14."
+
+  - id: runoff_grounding
+    query: "What happens if the offense commits intentional grounding in the last two minutes of a half?"
+    expected_pages: [14]
+    related_pages: [31]
+    notes: "Rule 4 Section 7 Article 1: illegal act conserving time; five-yard penalty plus 10-second runoff; grounding defined on p. 31."
+
+  - id: untimed_down
+    query: "Can a half be extended for an untimed down after a defensive foul on the last play?"
+    expected_pages: [15]
+    notes: "Rule 4 Section 8 Article 2(a): offense may choose an untimed down after an accepted defensive live-ball foul."
+
+  - id: defensive_momentum
+    query: "If a defender intercepts a pass and his momentum carries him into the end zone, is it a safety?"
+    expected_pages: [44]
+    notes: "Rule 11 Section 5 Article 1 Exception 2: not a safety; ball goes to the spot where the player established possession, or a touchback if in the end zone."
+
+  - id: radio_helmet
+    query: "How many players on each team may have a speaker in their helmet on the field?"
+    expected_pages: [18]
+    notes: "Rule 5 Section 3 Article 3: no more than one player per team on the field may have a helmet speaker."
+
+  - id: legal_contact_five_yards
+    query: "How far beyond the line of scrimmage can a defender chuck an eligible receiver?"
+    expected_pages: [32]
+    notes: "Rule 8 Section 4 Article 1: within five yards; contact may continue while the receiver is even with the defender."
+
+  - id: pass_interference_penalty
+    query: "What is the penalty for defensive pass interference?"
+    expected_pages: [33]
+    notes: "Rule 8 Section 5 penalty: first down at the spot of the foul with special goal-line provisions."
+
+  - id: grounding_outside_pocket
+    query: "When is a passer not called for intentional grounding after throwing the ball away?"
+    expected_pages: [31]
+    related_pages: [30]
+    notes: "Rule 8 Section 2 Article 1 Item 1: passer outside the pocket throws to or beyond the line of scrimmage extended."
+
+  - id: fumble_after_two_minutes
+    query: "Who may recover and advance a fumble after the two-minute warning?"
+    expected_pages: [35]
+    notes: "Rule 8 Section 7 Article 6: any opponent may advance; only the fumbler on his own team may recover and advance."
+
+  - id: fourth_down_fumble
+    query: "What happens if a teammate recovers a fourth-down fumble?"
+    expected_pages: [35]
+    notes: "Rule 8 Section 7 Article 5: ball is dead and next snapped at the spot of the fumble or recovery if behind it."
+
+  - id: forward_handoff
+    query: "When is handing the ball forward legal?"
+    expected_pages: [34]
+    notes: "Rule 8 Section 7 Article 4: only to an eligible receiver behind the line of scrimmage."
+
+  - id: fumble_end_zone
+    query: "What happens if a fumble goes forward into the opponent's end zone and out of bounds?"
+    expected_pages: [34]
+    notes: "Rule 8 Section 7 Article 4(a): a touchback is awarded to the defensive team."
+
+  - id: kicker_defenseless
+    query: "Can a kicker be contacted after he has kicked the ball?"
+    expected_pages: [48]
+    notes: "Rule 12 Section 2 Articles 8(i) and 9(a)(8): a kicker or punter out of the play is defenseless through the end of the down."
+
+  - id: replay_communication
+    query: "What happens if replay communication with the league office is lost?"
+    expected_pages: [64]
+    notes: "Rule 15 Section 8: Referee stays at the monitor for one minute, then conducts the review with the Replay Official."
+
+  - id: commissioner_unfair_act
+    query: "What can the Commissioner do after an extraordinarily unfair act?"
+    expected_pages: [68]
+    notes: "Rule 17 Section 2 Article 3: fines, draft-choice forfeitures, suspensions, and reversal or rescheduling of a game."
+
+  - id: game_called_darkness
+    query: "What happens if a game must be called because of darkness?"
+    expected_pages: [67]
+    notes: "Rule 17 Section 1 Article 3: immediate report to the Commissioner, whose decision is final."
+
+  - id: spectator_field
+    query: "What happens if spectators come onto the field and interfere with the game?"
+    expected_pages: [67]
+    notes: "Rule 17 Section 1 Article 2: Referee declares timeout, records the game state, clears the field, and continues play even with lights if needed."

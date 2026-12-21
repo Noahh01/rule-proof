@@ -197,8 +197,8 @@ score(doc) = Σ 1 / (K + rank(doc))    # K = 60 in LanceDB
   precise final context.
 - Runs locally on the 8 GB GPU.
 
-**Honest note:** the quality gain over RRF alone has not been measured yet — we
-need an evaluation set for that.
+**Honest note:** run `rule-proof eval` to measure whether the cross-encoder
+improves ordering over RRF alone on the labeled query set.
 
 ### 6. Neighbor expansion
 
@@ -257,6 +257,62 @@ The prompt tells the model to:
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
 
+## Evaluating retrieval (`rule-proof eval`)
+
+`eval` is a local, deterministic retrieval benchmark. One run evaluates two
+stages on the same candidate pool — hybrid retrieval (vector + BM25 fused by RRF)
+as the baseline, then that same hybrid result reordered by the cross-encoder
+(`Hybrid + Rerank`) — and reports standard IR metrics. It does not call the LLM
+or judge answers.
+
+Labeled cases live in `evals/nfl_rulebook.yaml`:
+
+```yaml
+cases:
+  - id: defensive_holding
+    query: "What is defensive holding?"
+    expected_pages: [32, 46]
+    notes: "Both rulebook definitions of defensive holding."
+
+  - id: offensive_holding
+    query: "When is offensive holding called?"
+    expected_pages: [45]
+    related_pages: [46]
+    notes: "Main rule on p. 45; supporting exceptions continue on p. 46."
+```
+
+- **`expected_pages`** — pages that directly answer the query (grade 2).
+- **`related_pages`** — acceptable alternatives or supporting pages (grade 1).
+
+Run it:
+
+```bash
+# One pass: top 5 from 20 candidates, Hybrid vs Hybrid + Rerank
+uv run rule-proof eval
+
+# Override depth or dataset if needed
+uv run rule-proof eval --limit 5 --candidates 20
+```
+
+What the report shows:
+- **Candidate recall@20** — whether the right pages were even in the pre-rerank
+  pool. If this is low, the reranker is not the problem.
+- **Summary** — nDCG@k, recall@k, and MRR@k for `Hybrid` and
+  `Hybrid + Rerank`, plus the rerank − hybrid delta and a paired bootstrap 95%
+  CI for the nDCG delta. `Hybrid + Rerank` is the full pipeline: it uses the same
+  hybrid candidates, not a separate retriever.
+- **Per Query** — expected/related pages, first relevant rank (or top miss page),
+  and whether the hybrid baseline or hybrid + rerank won on nDCG.
+
+Metrics:
+- **nDCG@k** — graded ranking quality (expected = 2, related = 1), discounted by
+  position and normalized against the ideal ordering. Primary ranking metric.
+- **Recall@k** — fraction of expected pages covered by the top-k chunks.
+- **MRR@k** — mean reciprocal rank of the first relevant chunk (`1/rank`).
+
+Neighbor expansion is excluded from the ranked metrics so the comparison stays
+about retrieval ordering.
+
 ## Cheat sheet: what helps with what
 
 | Piece | Helps with |
@@ -274,17 +330,19 @@ The prompt tells the model to:
 
 | File | Role |
 |---|---|
-| `src/rule_proof/cli.py` | Typer CLI: `ingest`, `query`, `--version` |
+| `src/rule_proof/cli.py` | Typer CLI: `ingest`, `query`, `ask`, `eval`, `--version` |
 | `src/rule_proof/ingest/pdf.py` | Generic `pypdf` page text extraction |
 | `src/rule_proof/ingest/pages.py` | Join pages + map character offsets to page ranges |
 | `src/rule_proof/ingest/chunking.py` | Chonkie recursive token-budgeted chunking |
 | `src/rule_proof/ingest/pipeline.py` | Ingestion orchestration |
-| `src/rule_proof/embeddings.py` | Harrier wrapper: document and query encoding |
+| `src/rule_proof/retrieval/embeddings.py` | Harrier wrapper: document and query encoding |
 | `src/rule_proof/store.py` | LanceDB schema, write, FTS index creation |
-| `src/rule_proof/query.py` | Hybrid search, reranking, and neighbor expansion |
-| `src/rule_proof/reranker.py` | Local cross-encoder query-chunk reranker |
+| `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion |
+| `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
 | `src/rule_proof/llm.py` | OpenAI-compatible LLM client + prompt formatting |
 | `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
+| `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |
+| `evals/nfl_rulebook.yaml` | Labeled NFL rulebook queries + graded expected/related pages |
 
 ## Usage
 
@@ -299,6 +357,9 @@ uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-h
 
 # Ask the LLM using the same retrieved context
 uv run rule-proof ask "What makes a facemask tackle a foul?"
+
+# Evaluate Hybrid vs Hybrid + Rerank on the labeled query set
+uv run rule-proof eval
 ```
 
 ## Current limits / next steps
@@ -309,6 +370,7 @@ uv run rule-proof ask "What makes a facemask tackle a foul?"
 - **Single corpus** — re-ingesting overwrites the table; no multi-document
   append/upsert.
 - **No parent/section expansion** — neighbor expansion is a generic ±1 window.
-- **Chunk size not evaluated** — 512 is a baseline to tune with an eval set.
-- **No retrieval eval harness yet** — needed to compare RRF vs reranker, chunk
-  sizes, and candidate counts.
+- **Chunk size not tuned** — 512 is a baseline; use the eval set before changing it.
+- **Small single-document eval set** — 108 NFL rulebook queries covering rule
+  definitions, buried details, penalties, and multi-page procedures; expand it as
+  more documents and failure cases are added. Retrieval-only (no LLM answer judge).

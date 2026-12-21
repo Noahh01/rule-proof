@@ -1,4 +1,4 @@
-from rule_proof.reranker import Reranker
+from rule_proof.retrieval.reranker import Reranker
 
 
 class _FakeCrossEncoder:

@@ -1,5 +1,8 @@
-from rule_proof.cli import _format_text, _render_results
-from rule_proof.query import SearchHit
+from pathlib import Path
+
+from rule_proof.cli import _format_text, _render_eval_report, _render_results
+from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
+from rule_proof.retrieval.query import SearchHit
 
 
 def test_format_text_joins_pdf_lines_and_keeps_paragraphs() -> None:
@@ -58,3 +61,99 @@ def test_render_results_marks_neighbor() -> None:
 
     assert "neighbor" in output
     assert "1. chunk-2 (doc.pdf) [neighbor]" in output
+
+
+def _eval_hit(chunk_id: str, page: int) -> SearchHit:
+    return SearchHit(
+        chunk_id=chunk_id,
+        doc_id="doc",
+        chunk_index=0,
+        page_start=page,
+        page_end=page,
+        source_file="doc.pdf",
+        text="rule text",
+        relevance_score=0.5,
+    )
+
+
+def test_render_eval_report_shows_summary_and_winner() -> None:
+    case = EvalCase(
+        id="facemask",
+        query="What is a facemask foul?",
+        expected_pages=[50],
+        related_pages=[49],
+    )
+    rrf = CaseResult(
+        case,
+        [_eval_hit("rrf-hit", 50)],
+        CaseScore(
+            ndcg=1.0,
+            recall=1.0,
+            mrr=1.0,
+            first_relevant_rank=1,
+            first_relevant_grade=2,
+        ),
+    )
+    rerank = CaseResult(
+        case,
+        [_eval_hit("rerank-related", 49), _eval_hit("rerank-hit", 50)],
+        CaseScore(
+            ndcg=0.86,
+            recall=1.0,
+            mrr=1.0,
+            first_relevant_rank=1,
+            first_relevant_grade=1,
+        ),
+    )
+
+    output = _render_eval_report(
+        EvalReport(rrf=[rrf], rerank=[rerank], candidate_recall=1.0),
+        width=120,
+        dataset_path=Path("evals/nfl_rulebook.yaml"),
+        limit=5,
+        candidate_limit=20,
+    )
+
+    assert "Retrieval Eval" in output
+    assert "top 5 from 20 candidates" in output
+    assert "candidate recall@20: 100.0%" in output
+    assert "nDCG@5" in output
+    assert "Delta (Rerank - Hybrid)" in output
+    assert "facemask" in output
+    assert "related 49" in output
+    assert "#1 p. 50" in output
+    assert "#1 p. 49 rel" in output
+    assert "95% bootstrap CI" in output
+    assert "Hybrid + Rerank" in output
+    assert "Hybrid" in output
+    assert "RRF" not in output
+    assert "RERANK" not in output
+    assert "Tie" not in output
+
+
+def test_render_eval_report_shows_no_hits_and_tie() -> None:
+    case = EvalCase(id="obscure", query="What is an obscure rule?", expected_pages=[1])
+    score = CaseScore(
+        ndcg=0.0,
+        recall=0.0,
+        mrr=0.0,
+        first_relevant_rank=None,
+        first_relevant_grade=None,
+    )
+
+    output = _render_eval_report(
+        EvalReport(
+            rrf=[CaseResult(case, [], score)],
+            rerank=[CaseResult(case, [], score)],
+            candidate_recall=0.0,
+        ),
+        width=120,
+        dataset_path=Path("evals/nfl_rulebook.yaml"),
+        limit=5,
+        candidate_limit=20,
+    )
+
+    assert "candidate recall@20: 0.0%" in output
+    assert "miss (no hits)" in output
+    assert "Hybrid + Rerank" in output
+    assert "Tie" in output

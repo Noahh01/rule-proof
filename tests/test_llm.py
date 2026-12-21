@@ -4,7 +4,7 @@ import pytest
 from pydantic import SecretStr
 
 from rule_proof.llm import LLM, answer_question, build_messages, format_context
-from rule_proof.query import SearchHit
+from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import DEFAULT_LLM_BASE_URL, Settings
 
 

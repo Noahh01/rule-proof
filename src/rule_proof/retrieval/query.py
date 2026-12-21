@@ -4,8 +4,8 @@ from pathlib import Path
 import lancedb
 from lancedb.rerankers import RRFReranker
 
-from rule_proof.embeddings import Embedder
-from rule_proof.reranker import Reranker
+from rule_proof.retrieval.embeddings import Embedder
+from rule_proof.retrieval.reranker import Reranker
 from rule_proof.store import DEFAULT_DB_PATH, TABLE_NAME
 
 DEFAULT_CANDIDATE_LIMIT = 20

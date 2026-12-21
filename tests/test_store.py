@@ -4,7 +4,7 @@ import lancedb
 import pytest
 from pydantic import ValidationError
 
-from rule_proof.embeddings import VECTOR_DIM
+from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.store import TABLE_NAME, ChunkRecord, write_chunks
 
 

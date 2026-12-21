@@ -3,7 +3,7 @@ from typing import Self
 
 from openai import OpenAI
 
-from rule_proof.query import SearchHit
+from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import Settings
 
 SYSTEM_PROMPT = (
