@@ -1,8 +1,12 @@
 from pathlib import Path
 
-from rule_proof.cli import _format_text, _render_eval_report, _render_results
+import pytest
+from typer.testing import CliRunner
+
+from rule_proof.cli import _format_text, _render_eval_report, _render_results, app
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
 from rule_proof.retrieval.query import SearchHit
+from rule_proof.video import VideoProcessingError
 
 
 def test_format_text_joins_pdf_lines_and_keeps_paragraphs() -> None:
@@ -157,3 +161,58 @@ def test_render_eval_report_shows_no_hits_and_tie() -> None:
     assert "miss (no hits)" in output
     assert "Hybrid + Rerank" in output
     assert "Tie" in output
+
+
+def test_video_command_processes_and_answers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"source")
+    calls: dict[str, object] = {}
+
+    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+
+    def fake_prepare(source: Path, output: Path) -> Path:
+        calls["source"] = source
+        output.write_bytes(b"processed")
+        return output
+
+    def fake_answer(question: str, path: Path, *, llm: str) -> str:
+        calls["question"] = question
+        calls["llm"] = llm
+        calls["bytes"] = path.read_bytes()
+        return "A hold occurred."
+
+    monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
+    monkeypatch.setattr("rule_proof.cli.answer_video_question", fake_answer)
+
+    result = CliRunner().invoke(app, ["video", str(clip), "What happened?"])
+
+    assert result.exit_code == 0
+    assert result.output.strip() == "A hold occurred."
+    assert calls == {
+        "source": clip,
+        "question": "What happened?",
+        "llm": "llm",
+        "bytes": b"processed",
+    }
+
+
+def test_video_command_reports_processing_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"source")
+    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+
+    def fake_prepare(source: Path, output: Path) -> Path:
+        raise VideoProcessingError("ffmpeg failed")
+
+    monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
+
+    result = CliRunner().invoke(app, ["video", str(clip), "What happened?"])
+
+    assert result.exit_code == 1
+    assert "Video error: ffmpeg failed" in result.output

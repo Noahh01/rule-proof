@@ -1,9 +1,19 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from pydantic import SecretStr
 
-from rule_proof.llm import LLM, answer_question, build_messages, format_context
+from rule_proof.llm import (
+    LLM,
+    VIDEO_TEMPERATURE,
+    VIDEO_TOP_P,
+    answer_question,
+    answer_video_question,
+    build_messages,
+    build_video_messages,
+    format_context,
+)
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import DEFAULT_LLM_BASE_URL, Settings
 
@@ -36,9 +46,10 @@ class _FakeCompletions:
         self,
         *,
         model: str,
-        messages: list[dict[str, str]],
+        messages: list[dict[str, object]],
+        **kwargs: object,
     ) -> SimpleNamespace:
-        self.calls.append({"model": model, "messages": messages})
+        self.calls.append({"model": model, "messages": messages, **kwargs})
         message = SimpleNamespace(content=self.content)
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -84,6 +95,47 @@ def test_answer_question_calls_llm_with_context() -> None:
 def test_answer_question_requires_context() -> None:
     with pytest.raises(ValueError, match="No context chunks"):
         answer_question("question", [])
+
+
+def test_build_video_messages_includes_video_and_question() -> None:
+    messages = build_video_messages(
+        "What happened on this play?",
+        "data:video/mp4;base64,YWJj",
+    )
+
+    assert messages[0]["role"] == "system"
+    assert messages[1]["role"] == "user"
+    assert messages[1]["content"] == [
+        {"type": "text", "text": "What happened on this play?"},
+        {
+            "type": "video_url",
+            "video_url": {"url": "data:video/mp4;base64,YWJj"},
+        },
+    ]
+
+
+def test_answer_video_question_sends_data_url_and_sampling(
+    tmp_path: Path,
+) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"abc")
+    fake_client = _FakeClient("A hold occurred.")
+    llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
+
+    answer = answer_video_question("What happened?", video, llm=llm)
+
+    assert answer == "A hold occurred."
+    assert fake_client.completions.calls == [
+        {
+            "model": "test/model",
+            "messages": build_video_messages(
+                "What happened?",
+                "data:video/mp4;base64,YWJj",
+            ),
+            "temperature": VIDEO_TEMPERATURE,
+            "top_p": VIDEO_TOP_P,
+        }
+    ]
 
 
 def test_llm_complete_rejects_empty_response() -> None:

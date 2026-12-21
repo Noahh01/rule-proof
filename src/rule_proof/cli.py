@@ -1,5 +1,6 @@
 import io
 import shutil
+import tempfile
 import textwrap
 from pathlib import Path
 from typing import Annotated
@@ -27,7 +28,7 @@ from rule_proof.eval import (
 )
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.llm import LLM, answer_question
+from rule_proof.llm import LLM, answer_question, answer_video_question
 from rule_proof.retrieval.query import (
     DEFAULT_CANDIDATE_LIMIT,
     DEFAULT_NEIGHBOR_HITS,
@@ -35,6 +36,7 @@ from rule_proof.retrieval.query import (
     query_chunks,
 )
 from rule_proof.store import DEFAULT_DB_PATH
+from rule_proof.video import VideoProcessingError, prepare_video
 
 app = typer.Typer(add_completion=False)
 
@@ -328,6 +330,33 @@ def ask(
         raise typer.Exit(code=1)
     try:
         answer = answer_question(text, hits, llm=llm)
+    except (OpenAIError, RuntimeError) as exc:
+        typer.echo(f"LLM error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(answer)
+
+
+@app.command()
+def video(
+    clip: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, help="Video clip to analyze."),
+    ],
+    question: Annotated[str, typer.Argument(help="Question about the clip.")],
+) -> None:
+    """Analyze a video clip using the configured LLM."""
+    try:
+        llm = LLM.load()
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            processed = prepare_video(clip, Path(temp_dir) / "clip.mp4")
+            answer = answer_video_question(question, processed, llm=llm)
+    except (VideoProcessingError, FileNotFoundError, ValueError) as exc:
+        typer.echo(f"Video error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
     except (OpenAIError, RuntimeError) as exc:
         typer.echo(f"LLM error: {exc}", err=True)
         raise typer.Exit(code=1) from exc

@@ -1,10 +1,12 @@
 from dataclasses import dataclass
-from typing import Self
+from pathlib import Path
+from typing import Self, TypedDict
 
 from openai import OpenAI
 
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import Settings
+from rule_proof.video import video_data_url
 
 SYSTEM_PROMPT = (
     "You are a rulebook assistant. Answer the user's question directly using only "
@@ -19,6 +21,43 @@ SYSTEM_PROMPT = (
     "answer concise and well-organized. If the context does not establish the "
     "answer, say what is missing instead of guessing."
 )
+VIDEO_SYSTEM_PROMPT = (
+    "You are analyzing a short video clip. Answer the user's question using only "
+    "what is visible in the video. If the video does not show enough to answer, "
+    "say what is missing instead of guessing."
+)
+VIDEO_TEMPERATURE = 0.6
+VIDEO_TOP_P = 0.95
+
+
+class TextContentPart(TypedDict):
+    """A text content part in a chat message."""
+
+    type: str
+    text: str
+
+
+class VideoUrl(TypedDict):
+    """A video URL or data URL in a chat message."""
+
+    url: str
+
+
+class VideoContentPart(TypedDict):
+    """A video content part in a chat message."""
+
+    type: str
+    video_url: VideoUrl
+
+
+type ContentPart = TextContentPart | VideoContentPart
+
+
+class ChatMessage(TypedDict):
+    """A chat message with text or multimodal content."""
+
+    role: str
+    content: str | list[ContentPart]
 
 
 def _page_range(hit: SearchHit) -> str:
@@ -41,7 +80,7 @@ def format_context(hits: list[SearchHit]) -> str:
     )
 
 
-def build_messages(question: str, hits: list[SearchHit]) -> list[dict[str, str]]:
+def build_messages(question: str, hits: list[SearchHit]) -> list[ChatMessage]:
     """Build chat messages for a rulebook-grounded question.
 
     Args:
@@ -55,6 +94,34 @@ def build_messages(question: str, hits: list[SearchHit]) -> list[dict[str, str]]
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},
+    ]
+
+
+def build_video_messages(
+    question: str,
+    video_url: str,
+    *,
+    system_prompt: str = VIDEO_SYSTEM_PROMPT,
+) -> list[ChatMessage]:
+    """Build chat messages containing a video and question.
+
+    Args:
+        question: User question about the video.
+        video_url: Video URL or base64 data URL.
+        system_prompt: System instruction for video analysis.
+
+    Returns:
+        System and user messages in OpenAI chat format.
+    """
+    return [
+        {"role": "system", "content": system_prompt},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": question},
+                {"type": "video_url", "video_url": {"url": video_url}},
+            ],
+        },
     ]
 
 
@@ -94,11 +161,19 @@ class LLM:
         )
         return cls(client=client, model=config.llm_model)
 
-    def complete(self, messages: list[dict[str, str]]) -> str:
+    def complete(
+        self,
+        messages: list[ChatMessage],
+        *,
+        temperature: float | None = None,
+        top_p: float | None = None,
+    ) -> str:
         """Request one chat completion and return the assistant text.
 
         Args:
             messages: Chat messages in OpenAI format.
+            temperature: Optional sampling temperature.
+            top_p: Optional nucleus sampling probability.
 
         Returns:
             Assistant response text.
@@ -106,9 +181,15 @@ class LLM:
         Raises:
             RuntimeError: If the response contains no text.
         """
+        options: dict[str, float] = {}
+        if temperature is not None:
+            options["temperature"] = temperature
+        if top_p is not None:
+            options["top_p"] = top_p
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
+            **options,
         )
         if not response.choices:
             raise RuntimeError("LLM returned no choices")
@@ -140,3 +221,34 @@ def answer_question(
         raise ValueError("No context chunks supplied")
     client = llm or LLM.load()
     return client.complete(build_messages(question, hits))
+
+
+def answer_video_question(
+    question: str,
+    video_path: Path,
+    llm: LLM | None = None,
+    *,
+    system_prompt: str = VIDEO_SYSTEM_PROMPT,
+) -> str:
+    """Answer a question about a local video using an LLM.
+
+    Args:
+        question: User question about the video.
+        video_path: Local video path.
+        llm: Optional preloaded LLM client.
+        system_prompt: System instruction for video analysis.
+
+    Returns:
+        LLM answer text.
+    """
+    client = llm or LLM.load()
+    messages = build_video_messages(
+        question,
+        video_data_url(video_path),
+        system_prompt=system_prompt,
+    )
+    return client.complete(
+        messages,
+        temperature=VIDEO_TEMPERATURE,
+        top_p=VIDEO_TOP_P,
+    )
