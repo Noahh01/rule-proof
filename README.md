@@ -133,8 +133,8 @@ LLM_BASE_URL=https://openrouter.ai/api/v1
 uv run rule-proof ask "What makes a facemask tackle a foul?"
 ```
 
-With a clip (requires `ffmpeg`; the clip is transcoded to 720p, 2 FPS, max 120s
-in a temporary directory before upload):
+With a clip (requires `ffmpeg`; frames are extracted at 5 FPS and sent as
+timestamp-labeled images):
 
 ```bash
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
@@ -146,9 +146,11 @@ The prompt tells the model to:
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
 
-With `--clip`, the model also receives the video and is told to use it for what
-is visible while using the retrieved rulebook context for rules, definitions,
-and penalties.
+With `--clip`, the model also receives 5 FPS timestamp-labeled frames and is told
+to decide whether the visible action should be a penalty, return short structured
+clip facts, a direct finding (penalty, no penalty, or insufficient evidence), and
+a concise reason, using the clip for visible facts and the retrieved rulebook
+context for rules and penalties.
 
 ## Evaluating retrieval (`rule-proof eval`)
 
@@ -263,7 +265,7 @@ stays about retrieval ordering.
 | `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion |
 | `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
 | `src/rule_proof/llm.py` | OpenAI-compatible LLM client + prompt formatting |
-| `src/rule_proof/video.py` | `ffmpeg` clip preprocessing + base64 video data URL |
+| `src/rule_proof/video.py` | `ffmpeg` frame extraction + image data URLs |
 | `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
 | `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |
 | `evals/nfl_rulebook.yaml` | Labeled NFL rulebook queries + graded expected/related pages |

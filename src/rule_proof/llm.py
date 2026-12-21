@@ -1,12 +1,13 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self, TypedDict
+from typing import Literal, Self, TypedDict
 
 from openai import OpenAI
+from pydantic import BaseModel, ValidationError
 
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import Settings
-from rule_proof.video import video_data_url
+from rule_proof.video import image_data_url
 
 SYSTEM_PROMPT = (
     "You are a rulebook assistant. Answer the user's question directly using only "
@@ -22,18 +23,62 @@ SYSTEM_PROMPT = (
     "answer, say what is missing instead of guessing."
 )
 CLIP_REVIEW_SYSTEM_PROMPT = (
-    "You are reviewing a short video clip against a rulebook. Use the video for what "
-    "is visible, including actions, players, and the sequence of events, and use the "
-    "provided rulebook context for rules, definitions, and penalties. Cite the source "
-    "file and page for every rulebook-based claim using the format [source_file p. N] "
-    "or [source_file pp. N-M], only cite pages that support the claim, and do not "
-    "include chunk IDs in citations. Prefer the rulebook's own wording for rule "
-    "names, penalties, and definitions. Answer the question directly and concisely. "
-    "If the video or context does not establish the answer, say what is missing "
-    "instead of guessing."
+    "Decide if the visible action should be a penalty under the rulebook context. "
+    "Frames are timestamped. Verify the user's claim; don't invent facts. Call a "
+    "penalty when visible contact meets the rule even without a flag; use "
+    "Insufficient evidence if contact or rule is unclear. clip_facts: ≤30 words of "
+    "key visible facts. finding: Penalty, No penalty, or Insufficient evidence. "
+    "reason: ≤50 words why or why not, citing real file/page as [file p. N] or "
+    "[file pp. N-M]. No filler."
 )
-VIDEO_TEMPERATURE = 0.6
-VIDEO_TOP_P = 0.95
+CLIP_VERDICT_RESPONSE_FORMAT: dict[str, object] = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "clip_verdict",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "clip_facts": {"type": "string"},
+                "finding": {
+                    "type": "string",
+                    "enum": ["Penalty", "No penalty", "Insufficient evidence"],
+                },
+                "reason": {"type": "string"},
+            },
+            "required": ["clip_facts", "finding", "reason"],
+            "additionalProperties": False,
+        },
+    },
+}
+CLIP_REVIEW_TEMPERATURE = 1.0
+CLIP_REVIEW_TOP_P = 0.95
+CLIP_REVIEW_EXTRA_BODY: dict[str, float | int] = {
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 0.0,
+    "repetition_penalty": 1.0,
+}
+
+
+class ClipVerdict(BaseModel):
+    """Structured penalty finding for a clip review."""
+
+    clip_facts: str
+    finding: Literal["Penalty", "No penalty", "Insufficient evidence"]
+    reason: str
+
+
+def _video_sampling_options(model: str) -> dict[str, object]:
+    if "nemotron" in model:
+        return {"temperature": 0.6, "top_p": 0.95}
+    if "glm" in model:
+        return {"temperature": 1.0, "top_p": 0.95}
+    return {
+        "temperature": CLIP_REVIEW_TEMPERATURE,
+        "top_p": CLIP_REVIEW_TOP_P,
+        "extra_body": CLIP_REVIEW_EXTRA_BODY,
+    }
 
 
 class TextContentPart(TypedDict):
@@ -43,20 +88,20 @@ class TextContentPart(TypedDict):
     text: str
 
 
-class VideoUrl(TypedDict):
-    """A video URL or data URL in a chat message."""
+class ImageUrl(TypedDict):
+    """An image URL or data URL in a chat message."""
 
     url: str
 
 
-class VideoContentPart(TypedDict):
-    """A video content part in a chat message."""
+class ImageContentPart(TypedDict):
+    """An image content part in a chat message."""
 
     type: str
-    video_url: VideoUrl
+    image_url: ImageUrl
 
 
-type ContentPart = TextContentPart | VideoContentPart
+type ContentPart = TextContentPart | ImageContentPart
 
 
 class ChatMessage(TypedDict):
@@ -103,34 +148,39 @@ def build_messages(question: str, hits: list[SearchHit]) -> list[ChatMessage]:
     ]
 
 
-def build_video_messages(
+def build_clip_messages(
     question: str,
-    video_url: str,
     hits: list[SearchHit],
+    frames: list[Path],
     *,
+    fps: float,
     system_prompt: str = CLIP_REVIEW_SYSTEM_PROMPT,
 ) -> list[ChatMessage]:
-    """Build chat messages containing a video, rulebook context, and question.
+    """Build chat messages containing timestamped frames, rulebook context, and question.
 
     Args:
-        question: User question about the video.
-        video_url: Video URL or base64 data URL.
+        question: User question about the clip.
         hits: Retrieved rulebook context chunks.
+        frames: Frame image paths in chronological order.
+        fps: Extraction rate used to compute timestamps.
         system_prompt: System instruction for clip review.
 
     Returns:
         System and user messages in OpenAI chat format.
     """
-    user_prompt = f"Rulebook context:\n\n{format_context(hits)}\n\nQuestion: {question}"
+    content: list[ContentPart] = []
+    for index, frame_path in enumerate(frames):
+        content.append({"type": "text", "text": f"[{index / fps:.1f}s]"})
+        content.append({"type": "image_url", "image_url": {"url": image_data_url(frame_path)}})
+    content.append(
+        {
+            "type": "text",
+            "text": f"Rulebook context:\n\n{format_context(hits)}\n\nQuestion: {question}",
+        }
+    )
     return [
         {"role": "system", "content": system_prompt},
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": user_prompt},
-                {"type": "video_url", "video_url": {"url": video_url}},
-            ],
-        },
+        {"role": "user", "content": content},
     ]
 
 
@@ -176,6 +226,8 @@ class LLM:
         *,
         temperature: float | None = None,
         top_p: float | None = None,
+        extra_body: dict[str, float | int] | None = None,
+        response_format: dict[str, object] | None = None,
     ) -> str:
         """Request one chat completion and return the assistant text.
 
@@ -183,6 +235,8 @@ class LLM:
             messages: Chat messages in OpenAI format.
             temperature: Optional sampling temperature.
             top_p: Optional nucleus sampling probability.
+            extra_body: Optional provider-specific sampling parameters.
+            response_format: Optional structured output response format.
 
         Returns:
             Assistant response text.
@@ -190,11 +244,15 @@ class LLM:
         Raises:
             RuntimeError: If the response contains no text.
         """
-        options: dict[str, float] = {}
+        options: dict[str, object] = {}
         if temperature is not None:
             options["temperature"] = temperature
         if top_p is not None:
             options["top_p"] = top_p
+        if extra_body is not None:
+            options["extra_body"] = extra_body
+        if response_format is not None:
+            options["response_format"] = response_format
         response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
@@ -235,37 +293,49 @@ def answer_question(
 def answer_video_question(
     question: str,
     hits: list[SearchHit],
-    video_path: Path,
-    llm: LLM | None = None,
+    frames: list[Path],
     *,
+    fps: float,
+    llm: LLM | None = None,
     system_prompt: str = CLIP_REVIEW_SYSTEM_PROMPT,
-) -> str:
-    """Answer a question about a local video using rulebook context and an LLM.
+) -> ClipVerdict:
+    """Answer a penalty question about a clip using timestamped frames and rulebook context.
 
     Args:
-        question: User question about the video.
+        question: User question about the clip.
         hits: Retrieved rulebook context chunks.
-        video_path: Local video path.
+        frames: Frame image paths in chronological order.
+        fps: Extraction rate used to compute timestamps.
         llm: Optional preloaded LLM client.
         system_prompt: System instruction for clip review.
 
     Returns:
-        LLM answer text.
+        Structured clip verdict.
 
     Raises:
-        ValueError: If no context chunks are provided.
+        ValueError: If no context chunks or frames are provided, or fps is invalid.
+        RuntimeError: If the model returns an invalid clip verdict.
     """
     if not hits:
         raise ValueError("No context chunks supplied")
+    if not frames:
+        raise ValueError("No frames supplied")
+    if fps <= 0:
+        raise ValueError("fps must be positive")
     client = llm or LLM.load()
-    messages = build_video_messages(
+    messages = build_clip_messages(
         question,
-        video_data_url(video_path),
         hits,
+        frames,
+        fps=fps,
         system_prompt=system_prompt,
     )
-    return client.complete(
+    content = client.complete(
         messages,
-        temperature=VIDEO_TEMPERATURE,
-        top_p=VIDEO_TOP_P,
+        response_format=CLIP_VERDICT_RESPONSE_FORMAT,
+        **_video_sampling_options(client.model),
     )
+    try:
+        return ClipVerdict.model_validate_json(content)
+    except ValidationError as exc:
+        raise RuntimeError(f"LLM returned invalid clip verdict: {exc}") from exc

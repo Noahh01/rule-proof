@@ -36,7 +36,7 @@ from rule_proof.retrieval.query import (
     query_chunks,
 )
 from rule_proof.store import DEFAULT_DB_PATH
-from rule_proof.video import VideoProcessingError, prepare_video
+from rule_proof.video import DEFAULT_FRAME_FPS, VideoProcessingError, extract_frames
 
 app = typer.Typer(add_completion=False)
 
@@ -334,18 +334,27 @@ def ask(
         raise typer.Exit(code=1)
     try:
         if clip is None:
-            answer = answer_question(text, hits, llm=llm)
+            output = answer_question(text, hits, llm=llm)
         else:
             with tempfile.TemporaryDirectory() as temp_dir:
-                processed = prepare_video(clip, Path(temp_dir) / "clip.mp4")
-                answer = answer_video_question(text, hits, processed, llm=llm)
+                frames = extract_frames(clip, Path(temp_dir), fps=DEFAULT_FRAME_FPS)
+                verdict = answer_video_question(
+                    text,
+                    hits,
+                    frames,
+                    fps=DEFAULT_FRAME_FPS,
+                    llm=llm,
+                )
+            output = (
+                f"Clip: {verdict.clip_facts}\nFinding: {verdict.finding}\nReason: {verdict.reason}"
+            )
     except (VideoProcessingError, FileNotFoundError, ValueError) as exc:
         typer.echo(f"Video error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     except (OpenAIError, RuntimeError) as exc:
         typer.echo(f"LLM error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(answer)
+    typer.echo(output)
 
 
 def main() -> None:

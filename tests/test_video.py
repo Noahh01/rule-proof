@@ -3,16 +3,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from rule_proof.video import VideoProcessingError, prepare_video, video_data_url
+from rule_proof.video import VideoProcessingError, extract_frames, image_data_url
 
 
-def test_prepare_video_builds_expected_ffmpeg_command(
+def test_extract_frames_builds_expected_ffmpeg_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source = tmp_path / "source.mp4"
     source.write_bytes(b"source")
-    output = tmp_path / "processed.mp4"
+    output_dir = tmp_path / "frames"
     calls: list[list[str]] = []
 
     monkeypatch.setattr("rule_proof.video.shutil.which", lambda name: "/usr/bin/ffmpeg")
@@ -25,93 +25,39 @@ def test_prepare_video_builds_expected_ffmpeg_command(
         check: bool,
     ) -> SimpleNamespace:
         calls.append(command)
-        Path(command[-1]).write_bytes(b"video")
+        pattern = Path(command[-1])
+        for index in (1, 2):
+            Path(str(pattern).replace("%06d", f"{index:06d}")).write_bytes(b"jpg")
         return SimpleNamespace(returncode=0, stderr="")
 
     monkeypatch.setattr("rule_proof.video.subprocess.run", fake_run)
 
-    result = prepare_video(source, output)
+    frames = extract_frames(source, output_dir, fps=5)
 
-    assert result == output
-    assert len(calls) == 1
+    assert len(frames) == 2
+    assert frames[0].name == "frame_000001.jpg"
+    assert frames[1].name == "frame_000002.jpg"
     command = calls[0]
-    assert command[:4] == ["ffmpeg", "-y", "-hide_banner", "-loglevel"]
     assert command[command.index("-i") + 1] == str(source)
-    assert command[command.index("-t") + 1] == "120"
-    assert command[command.index("-vf") + 1] == "fps=2,scale=-2:720"
-    assert command[command.index("-c:v") + 1] == "libx264"
-    assert command[command.index("-crf") + 1] == "28"
-    assert "-an" in command
-    assert command[-1] == str(output)
-    assert output.read_bytes() == b"video"
+    assert command[command.index("-vf") + 1] == "fps=5"
+    assert command[command.index("-q:v") + 1] == "2"
+    assert command[-1].endswith("frame_%06d.jpg")
 
 
-def test_prepare_video_supports_custom_profile(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    source = tmp_path / "source.mp4"
-    source.write_bytes(b"source")
-    output = tmp_path / "processed.mp4"
-    calls: list[list[str]] = []
-
-    monkeypatch.setattr("rule_proof.video.shutil.which", lambda name: "/usr/bin/ffmpeg")
-
-    def fake_run(
-        command: list[str],
-        *,
-        capture_output: bool,
-        text: bool,
-        check: bool,
-    ) -> SimpleNamespace:
-        calls.append(command)
-        Path(command[-1]).write_bytes(b"video")
-        return SimpleNamespace(returncode=0, stderr="")
-
-    monkeypatch.setattr("rule_proof.video.subprocess.run", fake_run)
-
-    prepare_video(source, output, fps=4, height=1080, max_seconds=30, crf=23)
-
-    command = calls[0]
-    assert command[command.index("-t") + 1] == "30"
-    assert command[command.index("-vf") + 1] == "fps=4,scale=-2:1080"
-    assert command[command.index("-crf") + 1] == "23"
-
-
-def test_prepare_video_requires_existing_source(tmp_path: Path) -> None:
+def test_extract_frames_requires_existing_source(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="Video not found"):
-        prepare_video(tmp_path / "missing.mp4", tmp_path / "out.mp4")
+        extract_frames(tmp_path / "missing.mp4", tmp_path / "frames")
 
 
-def test_prepare_video_rejects_same_source_and_output(tmp_path: Path) -> None:
+def test_extract_frames_rejects_invalid_fps(tmp_path: Path) -> None:
     source = tmp_path / "clip.mp4"
     source.write_bytes(b"video")
 
-    with pytest.raises(ValueError, match="must differ"):
-        prepare_video(source, source)
+    with pytest.raises(ValueError, match="fps must be positive"):
+        extract_frames(source, tmp_path / "frames", fps=0)
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"fps": 0},
-        {"height": 0},
-        {"max_seconds": 0},
-        {"crf": 52},
-    ],
-)
-def test_prepare_video_rejects_invalid_parameters(
-    tmp_path: Path,
-    kwargs: dict[str, float],
-) -> None:
-    source = tmp_path / "clip.mp4"
-    source.write_bytes(b"video")
-
-    with pytest.raises(ValueError):
-        prepare_video(source, tmp_path / "out.mp4", **kwargs)
-
-
-def test_prepare_video_requires_ffmpeg(
+def test_extract_frames_requires_ffmpeg(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -120,10 +66,10 @@ def test_prepare_video_requires_ffmpeg(
     monkeypatch.setattr("rule_proof.video.shutil.which", lambda name: None)
 
     with pytest.raises(VideoProcessingError, match="ffmpeg is not installed"):
-        prepare_video(source, tmp_path / "out.mp4")
+        extract_frames(source, tmp_path / "frames")
 
 
-def test_prepare_video_reports_ffmpeg_failure(
+def test_extract_frames_reports_ffmpeg_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -143,10 +89,10 @@ def test_prepare_video_reports_ffmpeg_failure(
     monkeypatch.setattr("rule_proof.video.subprocess.run", fake_run)
 
     with pytest.raises(VideoProcessingError, match="bad input"):
-        prepare_video(source, tmp_path / "out.mp4")
+        extract_frames(source, tmp_path / "frames")
 
 
-def test_prepare_video_rejects_missing_output(
+def test_extract_frames_rejects_missing_frames(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -165,25 +111,25 @@ def test_prepare_video_rejects_missing_output(
 
     monkeypatch.setattr("rule_proof.video.subprocess.run", fake_run)
 
-    with pytest.raises(VideoProcessingError, match="produced no output"):
-        prepare_video(source, tmp_path / "out.mp4")
+    with pytest.raises(VideoProcessingError, match="produced no frames"):
+        extract_frames(source, tmp_path / "frames")
 
 
-def test_video_data_url_encodes_mp4(tmp_path: Path) -> None:
-    video = tmp_path / "clip.mp4"
-    video.write_bytes(b"abc")
+def test_image_data_url_encodes_jpg(tmp_path: Path) -> None:
+    image = tmp_path / "frame.jpg"
+    image.write_bytes(b"abc")
 
-    assert video_data_url(video) == "data:video/mp4;base64,YWJj"
-
-
-def test_video_data_url_requires_existing_file(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="Video not found"):
-        video_data_url(tmp_path / "missing.mp4")
+    assert image_data_url(image) == "data:image/jpeg;base64,YWJj"
 
 
-def test_video_data_url_rejects_unsupported_format(tmp_path: Path) -> None:
-    video = tmp_path / "clip.avi"
-    video.write_bytes(b"abc")
+def test_image_data_url_requires_existing_file(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="Image not found"):
+        image_data_url(tmp_path / "missing.jpg")
 
-    with pytest.raises(ValueError, match="Unsupported video format"):
-        video_data_url(video)
+
+def test_image_data_url_rejects_unsupported_format(tmp_path: Path) -> None:
+    image = tmp_path / "frame.bmp"
+    image.write_bytes(b"abc")
+
+    with pytest.raises(ValueError, match="Unsupported image format"):
+        image_data_url(image)

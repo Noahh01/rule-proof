@@ -5,6 +5,7 @@ from typer.testing import CliRunner
 
 from rule_proof.cli import _format_text, _render_eval_report, _render_results, app
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
+from rule_proof.llm import ClipVerdict
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.video import VideoProcessingError
 
@@ -169,6 +170,8 @@ def test_ask_with_clip_retrieves_context_and_answers(
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
+    frame = tmp_path / "frame_000001.jpg"
+    frame.write_bytes(b"jpg")
     hits = [_eval_hit("chunk-1", 50)]
     calls: dict[str, object] = {}
 
@@ -185,26 +188,31 @@ def test_ask_with_clip_retrieves_context_and_answers(
         calls["query"] = (text, db_path, limit, candidate_limit, neighbor_hits)
         return hits
 
-    def fake_prepare(source: Path, output: Path) -> Path:
-        calls["source"] = source
-        output.write_bytes(b"processed")
-        return output
+    def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
+        calls["extract"] = (source, fps)
+        return [frame]
 
     def fake_answer(
         question: str,
         context: list[SearchHit],
-        path: Path,
+        frames: list[Path],
         *,
+        fps: float,
         llm: str,
-    ) -> str:
+    ) -> ClipVerdict:
         calls["question"] = question
         calls["hits"] = context
+        calls["frames"] = frames
+        calls["fps"] = fps
         calls["llm"] = llm
-        calls["bytes"] = path.read_bytes()
-        return "A foul occurred [doc.pdf p. 50]."
+        return ClipVerdict(
+            clip_facts="No contact visible.",
+            finding="No penalty",
+            reason="No foul visible [doc.pdf p. 50].",
+        )
 
     monkeypatch.setattr("rule_proof.cli.query_chunks", fake_query)
-    monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
+    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
     monkeypatch.setattr("rule_proof.cli.answer_video_question", fake_answer)
 
     result = CliRunner().invoke(
@@ -224,17 +232,20 @@ def test_ask_with_clip_retrieves_context_and_answers(
     )
 
     assert result.exit_code == 0
-    assert result.output.strip() == "A foul occurred [doc.pdf p. 50]."
+    assert result.output.strip() == (
+        "Clip: No contact visible.\nFinding: No penalty\nReason: No foul visible [doc.pdf p. 50]."
+    )
     query_text, _db_path, limit, candidate_limit, neighbor_hits = calls["query"]  # type: ignore[misc]
     assert query_text == "Was there a foul?"
     assert limit == 3
     assert candidate_limit == 10
     assert neighbor_hits == 1
-    assert calls["source"] == clip
+    assert calls["extract"] == (clip, 5.0)
     assert calls["question"] == "Was there a foul?"
     assert calls["hits"] == hits
+    assert calls["frames"] == [frame]
+    assert calls["fps"] == 5.0
     assert calls["llm"] == "llm"
-    assert calls["bytes"] == b"processed"
 
 
 def test_ask_without_clip_uses_text_answer(
@@ -245,10 +256,10 @@ def test_ask_without_clip_uses_text_answer(
     monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: hits)
     monkeypatch.setattr("rule_proof.cli.answer_question", lambda text, context, *, llm: "text only")
 
-    def fail_prepare(source: Path, output: Path) -> Path:
-        raise AssertionError("clip preprocessing should not run")
+    def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
+        raise AssertionError("clip extraction should not run")
 
-    monkeypatch.setattr("rule_proof.cli.prepare_video", fail_prepare)
+    monkeypatch.setattr("rule_proof.cli.extract_frames", fail_extract)
 
     result = CliRunner().invoke(app, ["ask", "What is a foul?"])
 
@@ -265,10 +276,10 @@ def test_ask_with_clip_reports_no_results(
     monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
     monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: [])
 
-    def fail_prepare(source: Path, output: Path) -> Path:
-        raise AssertionError("clip preprocessing should not run")
+    def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
+        raise AssertionError("clip extraction should not run")
 
-    monkeypatch.setattr("rule_proof.cli.prepare_video", fail_prepare)
+    monkeypatch.setattr("rule_proof.cli.extract_frames", fail_extract)
 
     result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 
@@ -288,10 +299,10 @@ def test_ask_with_clip_reports_processing_error(
         lambda *args, **kwargs: [_eval_hit("chunk-1", 50)],
     )
 
-    def fake_prepare(source: Path, output: Path) -> Path:
+    def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
         raise VideoProcessingError("ffmpeg failed")
 
-    monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
+    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
 
     result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 

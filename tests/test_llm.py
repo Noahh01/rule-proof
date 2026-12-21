@@ -5,13 +5,17 @@ import pytest
 from pydantic import SecretStr
 
 from rule_proof.llm import (
+    CLIP_REVIEW_EXTRA_BODY,
+    CLIP_REVIEW_SYSTEM_PROMPT,
+    CLIP_REVIEW_TEMPERATURE,
+    CLIP_REVIEW_TOP_P,
+    CLIP_VERDICT_RESPONSE_FORMAT,
     LLM,
-    VIDEO_TEMPERATURE,
-    VIDEO_TOP_P,
+    ClipVerdict,
     answer_question,
     answer_video_question,
+    build_clip_messages,
     build_messages,
-    build_video_messages,
     format_context,
 )
 from rule_proof.retrieval.query import SearchHit
@@ -97,60 +101,114 @@ def test_answer_question_requires_context() -> None:
         answer_question("question", [])
 
 
-def test_build_video_messages_includes_video_context_and_question() -> None:
-    messages = build_video_messages(
+def test_build_clip_messages_includes_frames_context_and_question(tmp_path: Path) -> None:
+    first = tmp_path / "frame_000001.jpg"
+    second = tmp_path / "frame_000002.jpg"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+
+    messages = build_clip_messages(
         "What happened on this play?",
-        "data:video/mp4;base64,YWJj",
         [_hit()],
+        [first, second],
+        fps=5,
     )
 
     assert messages[0]["role"] == "system"
-    assert "Cite the source file and page" in messages[0]["content"]
+    assert messages[0]["content"] == CLIP_REVIEW_SYSTEM_PROMPT
     assert messages[1]["role"] == "user"
     content = messages[1]["content"]
     assert isinstance(content, list)
-    assert content[0]["type"] == "text"
-    text = content[0]["text"]
+    assert content[0] == {"type": "text", "text": "[0.0s]"}
+    assert content[1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/jpeg;base64,YQ=="},
+    }
+    assert content[2] == {"type": "text", "text": "[0.2s]"}
+    assert content[3] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/jpeg;base64,Yg=="},
+    }
+    assert content[4]["type"] == "text"
+    text = content[4]["text"]
     assert "Rulebook context:" in text
     assert "[doc.pdf pp. 4-5 | chunk-1]" in text
     assert "Question: What happened on this play?" in text
-    assert content[1] == {
-        "type": "video_url",
-        "video_url": {"url": "data:video/mp4;base64,YWJj"},
-    }
 
 
-def test_answer_video_question_sends_data_url_and_sampling(
-    tmp_path: Path,
-) -> None:
-    video = tmp_path / "clip.mp4"
-    video.write_bytes(b"abc")
-    fake_client = _FakeClient("A hold occurred.")
+def test_answer_video_question_sends_frames_and_sampling(tmp_path: Path) -> None:
+    first = tmp_path / "frame_000001.jpg"
+    second = tmp_path / "frame_000002.jpg"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    fake_client = _FakeClient(
+        '{"clip_facts":"No contact visible with the ball.","finding":"No penalty",'
+        '"reason":"No foul visible [doc.pdf p. 4]."}'
+    )
     llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
 
-    answer = answer_video_question("What happened?", [_hit()], video, llm=llm)
+    answer = answer_video_question(
+        "What happened?",
+        [_hit()],
+        [first, second],
+        fps=5,
+        llm=llm,
+    )
 
-    assert answer == "A hold occurred."
+    assert answer == ClipVerdict(
+        clip_facts="No contact visible with the ball.",
+        finding="No penalty",
+        reason="No foul visible [doc.pdf p. 4].",
+    )
     assert fake_client.completions.calls == [
         {
             "model": "test/model",
-            "messages": build_video_messages(
+            "messages": build_clip_messages(
                 "What happened?",
-                "data:video/mp4;base64,YWJj",
                 [_hit()],
+                [first, second],
+                fps=5,
             ),
-            "temperature": VIDEO_TEMPERATURE,
-            "top_p": VIDEO_TOP_P,
+            "temperature": CLIP_REVIEW_TEMPERATURE,
+            "top_p": CLIP_REVIEW_TOP_P,
+            "extra_body": CLIP_REVIEW_EXTRA_BODY,
+            "response_format": CLIP_VERDICT_RESPONSE_FORMAT,
         }
     ]
 
 
-def test_answer_video_question_requires_context(tmp_path: Path) -> None:
-    video = tmp_path / "clip.mp4"
-    video.write_bytes(b"abc")
+def test_answer_video_question_uses_glm_sampling_options(tmp_path: Path) -> None:
+    first = tmp_path / "frame_000001.jpg"
+    first.write_bytes(b"a")
+    fake_client = _FakeClient('{"clip_facts":"facts","finding":"No penalty","reason":"reason"}')
+    llm = LLM(client=fake_client, model="z-ai/glm-5.3-flash")  # type: ignore[arg-type]
+
+    answer_video_question("What happened?", [_hit()], [first], fps=5, llm=llm)
+
+    call = fake_client.completions.calls[0]
+    assert call["temperature"] == 1.0
+    assert call["top_p"] == 0.95
+    assert "extra_body" not in call
+
+
+def test_answer_video_question_rejects_invalid_verdict(tmp_path: Path) -> None:
+    first = tmp_path / "frame_000001.jpg"
+    first.write_bytes(b"a")
+    fake_client = _FakeClient('{"clip_facts":"unclear","finding":"Maybe","reason":"unclear"}')
+    llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="invalid clip verdict"):
+        answer_video_question("What happened?", [_hit()], [first], fps=5, llm=llm)
+
+
+def test_answer_video_question_requires_context_and_frames(tmp_path: Path) -> None:
+    first = tmp_path / "frame_000001.jpg"
+    first.write_bytes(b"a")
 
     with pytest.raises(ValueError, match="No context chunks"):
-        answer_video_question("What happened?", [], video)
+        answer_video_question("What happened?", [], [first], fps=5)
+    with pytest.raises(ValueError, match="No frames"):
+        answer_video_question("What happened?", [_hit()], [], fps=5)
 
 
 def test_llm_complete_rejects_empty_response() -> None:
