@@ -8,15 +8,15 @@ from rule_proof.settings import Settings
 
 SYSTEM_PROMPT = (
     "You are a rulebook assistant. Answer the user's question directly using only "
-    "the provided excerpts. Start with the most relevant rule or definition, then "
+    "the provided rulebook context. Start with the most relevant rule or definition, then "
     "add only the supporting details needed to answer, and ignore loosely related "
-    "excerpts. For foul questions, prioritize the rule defining the foul and its "
+    "context. For foul questions, prioritize the rule defining the foul and its "
     "penalty over general equipment or procedure text. Cite the source file and "
     "page for every claim using the format [source_file p. N] or "
     "[source_file pp. N-M], only cite pages that support the claim, and do not "
     "include chunk IDs in citations. Prefer the "
     "rulebook's own wording for rule names, penalties, and definitions. Keep the "
-    "answer concise and well-organized. If the excerpts do not establish the "
+    "answer concise and well-organized. If the context does not establish the "
     "answer, say what is missing instead of guessing."
 )
 
@@ -28,7 +28,7 @@ def _page_range(hit: SearchHit) -> str:
 
 
 def format_context(hits: list[SearchHit]) -> str:
-    """Format retrieved chunks into labeled prompt excerpts.
+    """Format retrieved chunks into labeled rulebook context.
 
     Args:
         hits: Retrieved context chunks.
@@ -51,7 +51,7 @@ def build_messages(question: str, hits: list[SearchHit]) -> list[dict[str, str]]
     Returns:
         System and user messages in OpenAI chat format.
     """
-    user_prompt = f"Rulebook excerpts:\n\n{format_context(hits)}\n\nQuestion: {question}"
+    user_prompt = f"Rulebook context:\n\n{format_context(hits)}\n\nQuestion: {question}"
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},

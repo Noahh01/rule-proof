@@ -242,7 +242,7 @@ LLM_BASE_URL=https://openrouter.ai/api/v1
 - `LLM_BASE_URL` defaults to OpenRouter.
 - Change `LLM_BASE_URL` and `LLM_MODEL` to point at any OpenAI-compatible
   endpoint (local vLLM/Ollama/LM Studio, etc.) without changing code.
-- The request sends only the question and retrieved rulebook excerpts to the
+- The request sends only the question and retrieved rulebook context to the
   configured endpoint; retrieval itself stays local.
 
 ### Run
@@ -252,10 +252,10 @@ uv run rule-proof ask "What makes a facemask tackle a foul?"
 ```
 
 The prompt tells the model to:
-- answer only from the provided excerpts,
+- answer only from the provided rulebook context,
 - lead with the directly relevant rule and ignore loosely related text,
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
-- say when the excerpts do not establish an answer.
+- say when the context does not establish an answer.
 
 ## Cheat sheet: what helps with what
 
@@ -268,7 +268,7 @@ The prompt tells the model to:
 | RRF | combining two incomparable ranked lists cheaply |
 | Cross-encoder rerank | precise ordering of top candidates |
 | Neighbor expansion | surrounding rule context around the best hits |
-| LLM (`ask`) | turns retrieved excerpts into a cited answer |
+| LLM (`ask`) | turns retrieved context into a cited answer |
 
 ## Code map
 
