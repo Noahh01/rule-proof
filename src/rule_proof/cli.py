@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from openai import OpenAIError
 from rich import box
 from rich.console import Console
 from rich.markup import escape
@@ -13,6 +14,7 @@ from rich.table import Table
 from rule_proof import __version__
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
+from rule_proof.llm import LLM, answer_question
 from rule_proof.query import (
     DEFAULT_CANDIDATE_LIMIT,
     DEFAULT_NEIGHBOR_HITS,
@@ -130,6 +132,44 @@ def query(
         typer.echo("No results.")
         return
     typer.echo(_render_results(hits, _terminal_width()), nl=False)
+
+
+@app.command()
+def ask(
+    text: Annotated[str, typer.Argument(help="Question to answer from the rulebook.")],
+    db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
+    limit: Annotated[int, typer.Option(help="Maximum number of reranked results.")] = 5,
+    candidates: Annotated[
+        int,
+        typer.Option(help="Number of hybrid-search candidates to rerank."),
+    ] = DEFAULT_CANDIDATE_LIMIT,
+    neighbor_hits: Annotated[
+        int,
+        typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
+    ] = DEFAULT_NEIGHBOR_HITS,
+) -> None:
+    """Answer a question using retrieved rulebook context and an LLM."""
+    try:
+        llm = LLM.load()
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    hits = query_chunks(
+        text,
+        db_path=db,
+        limit=limit,
+        candidate_limit=candidates,
+        neighbor_hits=neighbor_hits,
+    )
+    if not hits:
+        typer.echo("No results.")
+        raise typer.Exit(code=1)
+    try:
+        answer = answer_question(text, hits, llm=llm)
+    except (OpenAIError, RuntimeError) as exc:
+        typer.echo(f"LLM error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(answer)
 
 
 def main() -> None:

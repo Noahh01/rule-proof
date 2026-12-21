@@ -220,8 +220,42 @@ ordered by document position.
 Each `SearchHit` has `chunk_id`, `doc_id`, `chunk_index`, `source_file`,
 `page_start`, `page_end`, `text`, `relevance_score`, and `is_neighbor`.
 
-**No LLM/verdict layer yet.** `query` returns the context chunks that would be
-passed to an LLM.
+**There is no multi-turn chat/agent layer yet.** `ask` performs one retrieval +
+one LLM call; `query` still returns the context chunks directly.
+
+## Asking an LLM (`rule-proof ask`)
+
+`ask` runs the same retrieval pipeline, formats the returned chunks (source,
+pages, chunk ID, text), and sends them to an OpenAI-compatible chat completions
+endpoint.
+
+### Configuration
+
+Create a `.env` file (gitignored) or export environment variables:
+
+```bash
+LLM_API_KEY=sk-or-...
+LLM_MODEL=openai/gpt-4o-mini
+LLM_BASE_URL=https://openrouter.ai/api/v1
+```
+
+- `LLM_BASE_URL` defaults to OpenRouter.
+- Change `LLM_BASE_URL` and `LLM_MODEL` to point at any OpenAI-compatible
+  endpoint (local vLLM/Ollama/LM Studio, etc.) without changing code.
+- The request sends only the question and retrieved rulebook excerpts to the
+  configured endpoint; retrieval itself stays local.
+
+### Run
+
+```bash
+uv run rule-proof ask "What makes a facemask tackle a foul?"
+```
+
+The prompt tells the model to:
+- answer only from the provided excerpts,
+- lead with the directly relevant rule and ignore loosely related text,
+- cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
+- say when the excerpts do not establish an answer.
 
 ## Cheat sheet: what helps with what
 
@@ -234,6 +268,7 @@ passed to an LLM.
 | RRF | combining two incomparable ranked lists cheaply |
 | Cross-encoder rerank | precise ordering of top candidates |
 | Neighbor expansion | surrounding rule context around the best hits |
+| LLM (`ask`) | turns retrieved excerpts into a cited answer |
 
 ## Code map
 
@@ -248,6 +283,8 @@ passed to an LLM.
 | `src/rule_proof/store.py` | LanceDB schema, write, FTS index creation |
 | `src/rule_proof/query.py` | Hybrid search, reranking, and neighbor expansion |
 | `src/rule_proof/reranker.py` | Local cross-encoder query-chunk reranker |
+| `src/rule_proof/llm.py` | OpenAI-compatible LLM client + prompt formatting |
+| `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
 
 ## Usage
 
@@ -259,11 +296,15 @@ uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf
 
 # Search: rerank 20 candidates, keep top 5, expand neighbors of top 2
 uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-hits 2
+
+# Ask the LLM using the same retrieved context
+uv run rule-proof ask "What makes a facemask tackle a foul?"
 ```
 
 ## Current limits / next steps
 
-- **No LLM verdict layer yet** — query returns source context only.
+- **No multi-turn chat/agent layer yet** — `ask` is a single question → answer
+  call; Agno/chat history can be added later if needed.
 - **No OCR/layout parsing** — text-layer PDFs only.
 - **Single corpus** — re-ingesting overwrites the table; no multi-document
   append/upsert.
