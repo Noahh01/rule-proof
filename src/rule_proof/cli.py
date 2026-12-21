@@ -311,6 +311,10 @@ def ask(
         int,
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
     ] = DEFAULT_NEIGHBOR_HITS,
+    clip: Annotated[
+        Path | None,
+        typer.Option(help="Optional video clip to analyze with the question."),
+    ] = None,
 ) -> None:
     """Answer a question using retrieved rulebook context and an LLM."""
     try:
@@ -329,31 +333,12 @@ def ask(
         typer.echo("No results.")
         raise typer.Exit(code=1)
     try:
-        answer = answer_question(text, hits, llm=llm)
-    except (OpenAIError, RuntimeError) as exc:
-        typer.echo(f"LLM error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
-    typer.echo(answer)
-
-
-@app.command()
-def video(
-    clip: Annotated[
-        Path,
-        typer.Argument(exists=True, dir_okay=False, help="Video clip to analyze."),
-    ],
-    question: Annotated[str, typer.Argument(help="Question about the clip.")],
-) -> None:
-    """Analyze a video clip using the configured LLM."""
-    try:
-        llm = LLM.load()
-    except ValueError as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
-    try:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            processed = prepare_video(clip, Path(temp_dir) / "clip.mp4")
-            answer = answer_video_question(question, processed, llm=llm)
+        if clip is None:
+            answer = answer_question(text, hits, llm=llm)
+        else:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                processed = prepare_video(clip, Path(temp_dir) / "clip.mp4")
+                answer = answer_video_question(text, hits, processed, llm=llm)
     except (VideoProcessingError, FileNotFoundError, ValueError) as exc:
         typer.echo(f"Video error: {exc}", err=True)
         raise typer.Exit(code=1) from exc

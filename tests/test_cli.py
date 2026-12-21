@@ -163,56 +163,137 @@ def test_render_eval_report_shows_no_hits_and_tie() -> None:
     assert "Tie" in output
 
 
-def test_video_command_processes_and_answers(
+def test_ask_with_clip_retrieves_context_and_answers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
+    hits = [_eval_hit("chunk-1", 50)]
     calls: dict[str, object] = {}
 
     monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+
+    def fake_query(
+        text: str,
+        *,
+        db_path: Path,
+        limit: int,
+        candidate_limit: int,
+        neighbor_hits: int,
+    ) -> list[SearchHit]:
+        calls["query"] = (text, db_path, limit, candidate_limit, neighbor_hits)
+        return hits
 
     def fake_prepare(source: Path, output: Path) -> Path:
         calls["source"] = source
         output.write_bytes(b"processed")
         return output
 
-    def fake_answer(question: str, path: Path, *, llm: str) -> str:
+    def fake_answer(
+        question: str,
+        context: list[SearchHit],
+        path: Path,
+        *,
+        llm: str,
+    ) -> str:
         calls["question"] = question
+        calls["hits"] = context
         calls["llm"] = llm
         calls["bytes"] = path.read_bytes()
-        return "A hold occurred."
+        return "A foul occurred [doc.pdf p. 50]."
 
+    monkeypatch.setattr("rule_proof.cli.query_chunks", fake_query)
     monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
     monkeypatch.setattr("rule_proof.cli.answer_video_question", fake_answer)
 
-    result = CliRunner().invoke(app, ["video", str(clip), "What happened?"])
+    result = CliRunner().invoke(
+        app,
+        [
+            "ask",
+            "Was there a foul?",
+            "--clip",
+            str(clip),
+            "--limit",
+            "3",
+            "--candidates",
+            "10",
+            "--neighbor-hits",
+            "1",
+        ],
+    )
 
     assert result.exit_code == 0
-    assert result.output.strip() == "A hold occurred."
-    assert calls == {
-        "source": clip,
-        "question": "What happened?",
-        "llm": "llm",
-        "bytes": b"processed",
-    }
+    assert result.output.strip() == "A foul occurred [doc.pdf p. 50]."
+    query_text, _db_path, limit, candidate_limit, neighbor_hits = calls["query"]  # type: ignore[misc]
+    assert query_text == "Was there a foul?"
+    assert limit == 3
+    assert candidate_limit == 10
+    assert neighbor_hits == 1
+    assert calls["source"] == clip
+    assert calls["question"] == "Was there a foul?"
+    assert calls["hits"] == hits
+    assert calls["llm"] == "llm"
+    assert calls["bytes"] == b"processed"
 
 
-def test_video_command_reports_processing_error(
+def test_ask_without_clip_uses_text_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hits = [_eval_hit("chunk-1", 50)]
+    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+    monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: hits)
+    monkeypatch.setattr("rule_proof.cli.answer_question", lambda text, context, *, llm: "text only")
+
+    def fail_prepare(source: Path, output: Path) -> Path:
+        raise AssertionError("clip preprocessing should not run")
+
+    monkeypatch.setattr("rule_proof.cli.prepare_video", fail_prepare)
+
+    result = CliRunner().invoke(app, ["ask", "What is a foul?"])
+
+    assert result.exit_code == 0
+    assert result.output.strip() == "text only"
+
+
+def test_ask_with_clip_reports_no_results(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
     monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+    monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: [])
+
+    def fail_prepare(source: Path, output: Path) -> Path:
+        raise AssertionError("clip preprocessing should not run")
+
+    monkeypatch.setattr("rule_proof.cli.prepare_video", fail_prepare)
+
+    result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
+
+    assert result.exit_code == 1
+    assert "No results." in result.output
+
+
+def test_ask_with_clip_reports_processing_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"source")
+    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
+    monkeypatch.setattr(
+        "rule_proof.cli.query_chunks",
+        lambda *args, **kwargs: [_eval_hit("chunk-1", 50)],
+    )
 
     def fake_prepare(source: Path, output: Path) -> Path:
         raise VideoProcessingError("ffmpeg failed")
 
     monkeypatch.setattr("rule_proof.cli.prepare_video", fake_prepare)
 
-    result = CliRunner().invoke(app, ["video", str(clip), "What happened?"])
+    result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 
     assert result.exit_code == 1
     assert "Video error: ffmpeg failed" in result.output

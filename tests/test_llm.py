@@ -97,21 +97,27 @@ def test_answer_question_requires_context() -> None:
         answer_question("question", [])
 
 
-def test_build_video_messages_includes_video_and_question() -> None:
+def test_build_video_messages_includes_video_context_and_question() -> None:
     messages = build_video_messages(
         "What happened on this play?",
         "data:video/mp4;base64,YWJj",
+        [_hit()],
     )
 
     assert messages[0]["role"] == "system"
+    assert "Cite the source file and page" in messages[0]["content"]
     assert messages[1]["role"] == "user"
-    assert messages[1]["content"] == [
-        {"type": "text", "text": "What happened on this play?"},
-        {
-            "type": "video_url",
-            "video_url": {"url": "data:video/mp4;base64,YWJj"},
-        },
-    ]
+    content = messages[1]["content"]
+    assert isinstance(content, list)
+    assert content[0]["type"] == "text"
+    text = content[0]["text"]
+    assert "Rulebook context:" in text
+    assert "[doc.pdf pp. 4-5 | chunk-1]" in text
+    assert "Question: What happened on this play?" in text
+    assert content[1] == {
+        "type": "video_url",
+        "video_url": {"url": "data:video/mp4;base64,YWJj"},
+    }
 
 
 def test_answer_video_question_sends_data_url_and_sampling(
@@ -122,7 +128,7 @@ def test_answer_video_question_sends_data_url_and_sampling(
     fake_client = _FakeClient("A hold occurred.")
     llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
 
-    answer = answer_video_question("What happened?", video, llm=llm)
+    answer = answer_video_question("What happened?", [_hit()], video, llm=llm)
 
     assert answer == "A hold occurred."
     assert fake_client.completions.calls == [
@@ -131,11 +137,20 @@ def test_answer_video_question_sends_data_url_and_sampling(
             "messages": build_video_messages(
                 "What happened?",
                 "data:video/mp4;base64,YWJj",
+                [_hit()],
             ),
             "temperature": VIDEO_TEMPERATURE,
             "top_p": VIDEO_TOP_P,
         }
     ]
+
+
+def test_answer_video_question_requires_context(tmp_path: Path) -> None:
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"abc")
+
+    with pytest.raises(ValueError, match="No context chunks"):
+        answer_video_question("What happened?", [], video)
 
 
 def test_llm_complete_rejects_empty_response() -> None:

@@ -109,7 +109,7 @@ makes one LLM call. There is no multi-turn chat layer yet.
 
 `ask` runs the same retrieval pipeline, formats the returned chunks (source,
 pages, chunk ID, text), and sends them to an OpenAI-compatible chat completions
-endpoint.
+endpoint. Pass `--clip PATH` to include a video clip in the same single call.
 
 ### Configuration
 
@@ -133,11 +133,22 @@ LLM_BASE_URL=https://openrouter.ai/api/v1
 uv run rule-proof ask "What makes a facemask tackle a foul?"
 ```
 
+With a clip (requires `ffmpeg`; the clip is transcoded to 720p, 2 FPS, max 120s
+in a temporary directory before upload):
+
+```bash
+uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
+```
+
 The prompt tells the model to:
 - answer only from the provided rulebook context,
 - lead with the directly relevant rule and ignore loosely related text,
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
+
+With `--clip`, the model also receives the video and is told to use it for what
+is visible while using the retrieved rulebook context for rules, definitions,
+and penalties.
 
 ## Evaluating retrieval (`rule-proof eval`)
 
@@ -252,6 +263,7 @@ stays about retrieval ordering.
 | `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion |
 | `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
 | `src/rule_proof/llm.py` | OpenAI-compatible LLM client + prompt formatting |
+| `src/rule_proof/video.py` | `ffmpeg` clip preprocessing + base64 video data URL |
 | `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
 | `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |
 | `evals/nfl_rulebook.yaml` | Labeled NFL rulebook queries + graded expected/related pages |
@@ -269,6 +281,9 @@ uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-h
 
 # Ask the LLM using the same retrieved context
 uv run rule-proof ask "What makes a facemask tackle a foul?"
+
+# Ask about a clip using retrieved context + the video in one call
+uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
 
 # Evaluate Hybrid vs Hybrid + Rerank on the labeled query set
 uv run rule-proof eval
