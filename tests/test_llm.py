@@ -184,7 +184,7 @@ def test_answer_video_question_uses_glm_sampling_options(tmp_path: Path) -> None
     call = fake_client.completions.calls[0]
     assert call["temperature"] == 1.0
     assert call["top_p"] == 0.95
-    assert "extra_body" not in call
+    assert call["extra_body"] == {"reasoning_effort": "low"}
 
 
 def test_answer_video_question_rejects_invalid_verdict(tmp_path: Path) -> None:

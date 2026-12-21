@@ -77,7 +77,11 @@ def _video_sampling_options(model: str) -> dict[str, object]:
     if "nemotron" in model:
         return {"temperature": 0.6, "top_p": 0.95}
     if "glm" in model:
-        return {"temperature": 1.0, "top_p": 0.95}
+        return {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "extra_body": {"reasoning_effort": "low"},
+        }
     return {
         "temperature": CLIP_REVIEW_TEMPERATURE,
         "top_p": CLIP_REVIEW_TOP_P,
