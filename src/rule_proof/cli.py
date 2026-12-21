@@ -345,9 +345,7 @@ def ask(
                     fps=DEFAULT_FRAME_FPS,
                     llm=llm,
                 )
-            output = (
-                f"Clip: {verdict.clip_facts}\nFinding: {verdict.finding}\nReason: {verdict.reason}"
-            )
+            output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
     except (VideoProcessingError, FileNotFoundError, ValueError) as exc:
         typer.echo(f"Video error: {exc}", err=True)
         raise typer.Exit(code=1) from exc

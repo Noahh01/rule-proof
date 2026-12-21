@@ -141,10 +141,7 @@ def test_answer_video_question_sends_frames_and_sampling(tmp_path: Path) -> None
     second = tmp_path / "frame_000002.jpg"
     first.write_bytes(b"a")
     second.write_bytes(b"b")
-    fake_client = _FakeClient(
-        '{"clip_facts":"No contact visible with the ball.","finding":"No penalty",'
-        '"reason":"No foul visible [doc.pdf p. 4]."}'
-    )
+    fake_client = _FakeClient('{"verdict":"No penalty","reason":"No foul visible [doc.pdf p. 4]."}')
     llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
 
     answer = answer_video_question(
@@ -156,8 +153,7 @@ def test_answer_video_question_sends_frames_and_sampling(tmp_path: Path) -> None
     )
 
     assert answer == ClipVerdict(
-        clip_facts="No contact visible with the ball.",
-        finding="No penalty",
+        verdict="No penalty",
         reason="No foul visible [doc.pdf p. 4].",
     )
     assert fake_client.completions.calls == [
@@ -180,7 +176,7 @@ def test_answer_video_question_sends_frames_and_sampling(tmp_path: Path) -> None
 def test_answer_video_question_uses_glm_sampling_options(tmp_path: Path) -> None:
     first = tmp_path / "frame_000001.jpg"
     first.write_bytes(b"a")
-    fake_client = _FakeClient('{"clip_facts":"facts","finding":"No penalty","reason":"reason"}')
+    fake_client = _FakeClient('{"verdict":"No penalty","reason":"reason"}')
     llm = LLM(client=fake_client, model="z-ai/glm-5.3-flash")  # type: ignore[arg-type]
 
     answer_video_question("What happened?", [_hit()], [first], fps=5, llm=llm)
@@ -194,7 +190,7 @@ def test_answer_video_question_uses_glm_sampling_options(tmp_path: Path) -> None
 def test_answer_video_question_rejects_invalid_verdict(tmp_path: Path) -> None:
     first = tmp_path / "frame_000001.jpg"
     first.write_bytes(b"a")
-    fake_client = _FakeClient('{"clip_facts":"unclear","finding":"Maybe","reason":"unclear"}')
+    fake_client = _FakeClient('{"verdict":"Maybe","reason":"unclear"}')
     llm = LLM(client=fake_client, model="test/model")  # type: ignore[arg-type]
 
     with pytest.raises(RuntimeError, match="invalid clip verdict"):

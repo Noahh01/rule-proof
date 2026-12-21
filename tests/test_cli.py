@@ -206,8 +206,7 @@ def test_ask_with_clip_retrieves_context_and_answers(
         calls["fps"] = fps
         calls["llm"] = llm
         return ClipVerdict(
-            clip_facts="No contact visible.",
-            finding="No penalty",
+            verdict="No penalty",
             reason="No foul visible [doc.pdf p. 50].",
         )
 
@@ -233,7 +232,7 @@ def test_ask_with_clip_retrieves_context_and_answers(
 
     assert result.exit_code == 0
     assert result.output.strip() == (
-        "Clip: No contact visible.\nFinding: No penalty\nReason: No foul visible [doc.pdf p. 50]."
+        "Verdict: No penalty\nReason: No foul visible [doc.pdf p. 50]."
     )
     query_text, _db_path, limit, candidate_limit, neighbor_hits = calls["query"]  # type: ignore[misc]
     assert query_text == "Was there a foul?"

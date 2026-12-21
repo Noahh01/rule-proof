@@ -147,10 +147,9 @@ The prompt tells the model to:
 - say when the context does not establish an answer.
 
 With `--clip`, the model also receives 5 FPS timestamp-labeled frames and is told
-to decide whether the visible action should be a penalty, return short structured
-clip facts, a direct finding (penalty, no penalty, or insufficient evidence), and
-a concise reason, using the clip for visible facts and the retrieved rulebook
-context for rules and penalties.
+to decide whether the visible action should be a penalty, returning a structured
+verdict (penalty, no penalty, or insufficient evidence) and a concise reason
+using the clip and retrieved rulebook context.
 
 ## Evaluating retrieval (`rule-proof eval`)
 

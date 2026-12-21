@@ -26,10 +26,15 @@ CLIP_REVIEW_SYSTEM_PROMPT = (
     "Decide if the visible action should be a penalty under the rulebook context. "
     "Frames are timestamped. Verify the user's claim; don't invent facts. Call a "
     "penalty when visible contact meets the rule even without a flag; use "
-    "Insufficient evidence if contact or rule is unclear. clip_facts: ≤30 words of "
-    "key visible facts. finding: Penalty, No penalty, or Insufficient evidence. "
-    "reason: ≤50 words why or why not, citing real file/page as [file p. N] or "
-    "[file pp. N-M]. No filler."
+    "Insufficient evidence if contact or rule is unclear. verdict: Penalty, No "
+    "penalty, or Insufficient evidence. reason: ≤60 words proving the verdict by "
+    "stating the rule's required element(s) and the visible clip fact(s) that meet "
+    "or fail them, citing the supporting page as [file p. N] or [file pp. N-M]. "
+    "Player ID is secondary: use team + role + number when readable (e.g., Rams "
+    "defender #23); otherwise use a simple descriptor (e.g., the defender or the "
+    "receiver) and never guess or stall on names. Add a name in parentheses only if "
+    "clear. Do not include timestamps in reason; describe the sequence only. No "
+    "filler."
 )
 CLIP_VERDICT_RESPONSE_FORMAT: dict[str, object] = {
     "type": "json_schema",
@@ -39,14 +44,13 @@ CLIP_VERDICT_RESPONSE_FORMAT: dict[str, object] = {
         "schema": {
             "type": "object",
             "properties": {
-                "clip_facts": {"type": "string"},
-                "finding": {
+                "verdict": {
                     "type": "string",
                     "enum": ["Penalty", "No penalty", "Insufficient evidence"],
                 },
                 "reason": {"type": "string"},
             },
-            "required": ["clip_facts", "finding", "reason"],
+            "required": ["verdict", "reason"],
             "additionalProperties": False,
         },
     },
@@ -62,10 +66,9 @@ CLIP_REVIEW_EXTRA_BODY: dict[str, float | int] = {
 
 
 class ClipVerdict(BaseModel):
-    """Structured penalty finding for a clip review."""
+    """Structured penalty verdict for a clip review."""
 
-    clip_facts: str
-    finding: Literal["Penalty", "No penalty", "Insufficient evidence"]
+    verdict: Literal["Penalty", "No penalty", "Insufficient evidence"]
     reason: str
 
 
