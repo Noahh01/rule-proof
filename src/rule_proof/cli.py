@@ -52,7 +52,12 @@ def cli(
     ctx: typer.Context,
     version: Annotated[bool, typer.Option("--version", help="Show the version and exit.")] = False,
 ) -> None:
-    """Rulebook-grounded clip review."""
+    """Rulebook-grounded clip review.
+
+    Args:
+        ctx: Typer command context.
+        version: Whether to print the version and exit.
+    """
     if version:
         typer.echo(f"rule-proof {__version__}")
         raise typer.Exit
@@ -66,17 +71,33 @@ def ingest(
     db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
     chunk_size: Annotated[int, typer.Option(help="Maximum tokens per chunk.")] = DEFAULT_CHUNK_SIZE,
 ) -> None:
-    """Ingest a PDF into the local LanceDB store."""
+    """Ingest a PDF into the local LanceDB store.
+
+    Args:
+        pdf: Source PDF path.
+        db: LanceDB directory.
+        chunk_size: Maximum tokens per chunk.
+    """
     count = ingest_pdf(pdf, db_path=db, chunk_size=chunk_size)
     typer.echo(f"Ingested {count} chunks into {db}")
 
 
 def _terminal_width() -> int:
+    """Return the terminal width clamped to 60-100 columns."""
     width = shutil.get_terminal_size((100, 24)).columns
     return max(60, min(width, 100))
 
 
 def _format_text(text: str, width: int) -> str:
+    """Join wrapped lines and wrap paragraphs to a terminal width.
+
+    Args:
+        text: Raw chunk text.
+        width: Maximum line width.
+
+    Returns:
+        Formatted text with blank lines between paragraphs.
+    """
     paragraphs: list[str] = []
     current: list[str] = []
     for raw_line in text.splitlines():
@@ -92,12 +113,29 @@ def _format_text(text: str, width: int) -> str:
 
 
 def _page_range(hit: SearchHit) -> str:
+    """Format a hit's page span as a compact range.
+
+    Args:
+        hit: Search hit with page metadata.
+
+    Returns:
+        Page number or range string.
+    """
     if hit.page_start == hit.page_end:
         return str(hit.page_start)
     return f"{hit.page_start}-{hit.page_end}"
 
 
 def _render_results(hits: list[SearchHit], width: int) -> str:
+    """Render retrieved chunks as a table plus formatted chunk text.
+
+    Args:
+        hits: Retrieved search hits.
+        width: Output width in columns.
+
+    Returns:
+        Rendered plain-text report.
+    """
     buffer = io.StringIO()
     console = Console(file=buffer, width=width, force_terminal=False, color_system=None)
     table = Table(title=f"Context ({len(hits)} chunks)", box=box.ROUNDED)
@@ -128,12 +166,28 @@ def _render_results(hits: list[SearchHit], width: int) -> str:
 
 
 def _hit_page_label(hit: SearchHit) -> str:
+    """Format a hit's page span with ``p.``/``pp.`` prefixes.
+
+    Args:
+        hit: Search hit with page metadata.
+
+    Returns:
+        Page label for eval output.
+    """
     if hit.page_start == hit.page_end:
         return f"p. {hit.page_start}"
     return f"pp. {hit.page_start}-{hit.page_end}"
 
 
 def _eval_status(result: CaseResult) -> str:
+    """Render a compact eval score and first-relevant-hit status.
+
+    Args:
+        result: Scored eval case result.
+
+    Returns:
+        nDCG and hit/miss status text.
+    """
     score = result.score
     if not result.hits:
         return "0.00\nmiss (no hits)"
@@ -145,6 +199,15 @@ def _eval_status(result: CaseResult) -> str:
 
 
 def _winner(hybrid: CaseScore, rerank: CaseScore) -> str:
+    """Pick the better retrieval stage for one case.
+
+    Args:
+        hybrid: Hybrid-retrieval score.
+        rerank: Reranked score.
+
+    Returns:
+        ``Hybrid``, ``Rerank``, or ``Tie``.
+    """
     hybrid_key = (hybrid.ndcg, hybrid.recall, hybrid.mrr)
     rerank_key = (rerank.ndcg, rerank.recall, rerank.mrr)
     if hybrid_key > rerank_key:
@@ -155,6 +218,14 @@ def _winner(hybrid: CaseScore, rerank: CaseScore) -> str:
 
 
 def _pages_cell(result: CaseResult) -> str:
+    """Format expected and related pages for the eval table.
+
+    Args:
+        result: Scored eval case result.
+
+    Returns:
+        Pages cell text.
+    """
     pages = ", ".join(str(page) for page in result.case.expected_pages)
     if result.case.related_pages:
         related = ", ".join(str(page) for page in result.case.related_pages)
@@ -170,6 +241,18 @@ def _render_eval_report(
     limit: int,
     candidate_limit: int,
 ) -> str:
+    """Render the full retrieval eval report.
+
+    Args:
+        report: Evaluation report to render.
+        width: Output width in columns.
+        dataset_path: Eval dataset path shown in the report.
+        limit: Ranked hit depth evaluated.
+        candidate_limit: Pre-rerank candidate pool size.
+
+    Returns:
+        Rendered plain-text eval report.
+    """
     buffer = io.StringIO()
     console = Console(file=buffer, width=width, force_terminal=False, color_system=None)
     console.print(
@@ -250,7 +333,15 @@ def query(
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
     ] = DEFAULT_NEIGHBOR_HITS,
 ) -> None:
-    """Search the local LanceDB store for matching chunks."""
+    """Search the local LanceDB store for matching chunks.
+
+    Args:
+        text: Query text.
+        db: LanceDB directory.
+        limit: Maximum number of results.
+        candidates: Number of hybrid-search candidates to rerank.
+        neighbor_hits: Top-ranked hits to expand with adjacent chunks.
+    """
     hits = query_chunks(
         text,
         db_path=db,
@@ -277,7 +368,14 @@ def eval_dataset(
         typer.Option(help="Number of hybrid-search candidates."),
     ] = DEFAULT_CANDIDATE_LIMIT,
 ) -> None:
-    """Evaluate retrieval quality on a labeled query dataset."""
+    """Evaluate retrieval quality on a labeled query dataset.
+
+    Args:
+        dataset: YAML eval dataset.
+        db: LanceDB directory.
+        limit: Number of ranked hits to evaluate.
+        candidates: Number of hybrid-search candidates.
+    """
     if not dataset.exists():
         typer.echo(f"Error: eval dataset not found: {dataset}", err=True)
         raise typer.Exit(code=1)
@@ -322,7 +420,16 @@ def ask(
         typer.Option(help="Optional video clip to analyze with the question."),
     ] = None,
 ) -> None:
-    """Answer a question using retrieved rulebook context and an LLM."""
+    """Answer a question using retrieved rulebook context and an LLM.
+
+    Args:
+        text: Question to answer.
+        db: LanceDB directory.
+        limit: Maximum number of reranked results.
+        candidates: Number of hybrid-search candidates to rerank.
+        neighbor_hits: Top-ranked hits to expand with adjacent chunks.
+        clip: Optional video clip to analyze.
+    """
     try:
         if clip is None:
             hits = query_chunks(

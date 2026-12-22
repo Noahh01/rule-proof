@@ -37,6 +37,7 @@ class ChunkRecord(BaseModel):
 
     @model_validator(mode="after")
     def _check_page_range(self) -> Self:
+        """Validate that page_end is not before page_start."""
         if self.page_end < self.page_start:
             raise ValueError("page_end must be greater than or equal to page_start")
         return self

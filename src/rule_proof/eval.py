@@ -44,6 +44,7 @@ class EvalCase(BaseModel):
 
     @model_validator(mode="after")
     def _validate_pages(self) -> Self:
+        """Validate that page labels are positive and unique."""
         pages = self.expected_pages + self.related_pages
         if any(page <= 0 for page in pages):
             raise ValueError("Pages must be positive integers")
@@ -63,6 +64,7 @@ class EvalDataset(BaseModel):
 
     @model_validator(mode="after")
     def _validate_unique_ids(self) -> Self:
+        """Validate that eval case IDs are unique."""
         ids = [case.id for case in self.cases]
         if len(set(ids)) != len(ids):
             raise ValueError("Case ids must be unique")
@@ -154,20 +156,55 @@ def load_eval_cases(path: Path) -> list[EvalCase]:
 
 
 def _case_grades(case: EvalCase) -> dict[int, int]:
+    """Build a page-to-relevance-grade map for one eval case.
+
+    Args:
+        case: Evaluation case.
+
+    Returns:
+        Mapping of page number to grade.
+    """
     grades = {page: EXPECTED_GRADE for page in case.expected_pages}
     grades.update({page: RELATED_GRADE for page in case.related_pages})
     return grades
 
 
 def _hit_covers_page(hit: SearchHit, page: int) -> bool:
+    """Return whether a hit's page span includes a page.
+
+    Args:
+        hit: Search hit with page metadata.
+        page: One-based page number.
+
+    Returns:
+        True if the page is within the hit's page span.
+    """
     return hit.page_start <= page <= hit.page_end
 
 
 def _hit_grade(grades: dict[int, int], hit: SearchHit) -> int:
+    """Return the highest relevance grade covered by a hit.
+
+    Args:
+        grades: Mapping of page number to relevance grade.
+        hit: Search hit with page metadata.
+
+    Returns:
+        Highest covered grade, or 0 if no graded page is covered.
+    """
     return max((grade for page, grade in grades.items() if _hit_covers_page(hit, page)), default=0)
 
 
 def _ndcg(grades: dict[int, int], hits: list[SearchHit]) -> float:
+    """Compute graded page-level nDCG for one case.
+
+    Args:
+        grades: Mapping of page number to relevance grade.
+        hits: Ranked search hits.
+
+    Returns:
+        nDCG score for the ranking.
+    """
     seen: set[int] = set()
     next_position = 1
     dcg = 0.0

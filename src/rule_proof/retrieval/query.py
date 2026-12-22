@@ -116,6 +116,14 @@ def rerank_hits(
 
 
 def _sql_literal(value: str) -> str:
+    """Escape a string for literal use in a LanceDB SQL filter.
+
+    Args:
+        value: Raw string value.
+
+    Returns:
+        Single-quoted SQL literal.
+    """
     return "'" + value.replace("'", "''") + "'"
 
 
