@@ -6,7 +6,7 @@ from lancedb.rerankers import RRFReranker
 
 from rule_proof.retrieval.embeddings import Embedder
 from rule_proof.retrieval.reranker import Reranker
-from rule_proof.store import DEFAULT_DB_PATH, TABLE_NAME
+from rule_proof.services.storage import DEFAULT_DB_PATH, TABLE_NAME
 
 DEFAULT_CANDIDATE_LIMIT = 20
 DEFAULT_NEIGHBOR_HITS = 2

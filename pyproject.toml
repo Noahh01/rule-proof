@@ -5,6 +5,7 @@ description = "Rulebook-grounded clip review and verdicts with citations"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "agno>=3.3.5",
     "chonkie>=1.7.0",
     "lancedb>=0.42.1",
     "openai>=3.74.1",

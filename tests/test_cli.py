@@ -3,11 +3,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from rule_proof.agents.models import ClipVerdict
 from rule_proof.cli import _format_text, _render_eval_report, _render_results, app
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
-from rule_proof.llm import ClipVerdict
+from rule_proof.retrieval.multi_query import NoRulebookResultsError
 from rule_proof.retrieval.query import SearchHit
-from rule_proof.video import VideoProcessingError
+from rule_proof.services.video_processor import VideoProcessingError
 
 
 def test_format_text_joins_pdf_lines_and_keeps_paragraphs() -> None:
@@ -172,47 +173,42 @@ def test_ask_with_clip_retrieves_context_and_answers(
     clip.write_bytes(b"source")
     frame = tmp_path / "frame_000001.jpg"
     frame.write_bytes(b"jpg")
-    hits = [_eval_hit("chunk-1", 50)]
     calls: dict[str, object] = {}
-
-    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
-
-    def fake_query(
-        text: str,
-        *,
-        db_path: Path,
-        limit: int,
-        candidate_limit: int,
-        neighbor_hits: int,
-    ) -> list[SearchHit]:
-        calls["query"] = (text, db_path, limit, candidate_limit, neighbor_hits)
-        return hits
 
     def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
         calls["extract"] = (source, fps)
         return [frame]
 
-    def fake_answer(
+    def fake_review(
         question: str,
-        context: list[SearchHit],
         frames: list[Path],
         *,
         fps: float,
-        llm: str,
+        db_path: Path,
+        limit: int,
+        candidate_limit: int,
+        neighbor_hits: int,
     ) -> ClipVerdict:
-        calls["question"] = question
-        calls["hits"] = context
-        calls["frames"] = frames
-        calls["fps"] = fps
-        calls["llm"] = llm
+        calls["review"] = (
+            question,
+            frames,
+            fps,
+            db_path,
+            limit,
+            candidate_limit,
+            neighbor_hits,
+        )
         return ClipVerdict(
             verdict="No penalty",
             reason="No foul visible [doc.pdf p. 50].",
         )
 
-    monkeypatch.setattr("rule_proof.cli.query_chunks", fake_query)
+    def fail_query_chunks(*args: object, **kwargs: object) -> list[SearchHit]:
+        raise AssertionError("clip path should retrieve inside review_clip")
+
     monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
-    monkeypatch.setattr("rule_proof.cli.answer_video_question", fake_answer)
+    monkeypatch.setattr("rule_proof.cli.review_clip", fake_review)
+    monkeypatch.setattr("rule_proof.cli.query_chunks", fail_query_chunks)
 
     result = CliRunner().invoke(
         app,
@@ -234,26 +230,21 @@ def test_ask_with_clip_retrieves_context_and_answers(
     assert result.output.strip() == (
         "Verdict: No penalty\nReason: No foul visible [doc.pdf p. 50]."
     )
-    query_text, _db_path, limit, candidate_limit, neighbor_hits = calls["query"]  # type: ignore[misc]
-    assert query_text == "Was there a foul?"
-    assert limit == 3
-    assert candidate_limit == 10
-    assert neighbor_hits == 1
     assert calls["extract"] == (clip, 5.0)
-    assert calls["question"] == "Was there a foul?"
-    assert calls["hits"] == hits
-    assert calls["frames"] == [frame]
-    assert calls["fps"] == 5.0
-    assert calls["llm"] == "llm"
+    review_call = calls["review"]
+    assert isinstance(review_call, tuple)
+    assert review_call[0] == "Was there a foul?"
+    assert review_call[1] == [frame]
+    assert review_call[2] == 5.0
+    assert review_call[4:7] == (3, 10, 1)
 
 
 def test_ask_without_clip_uses_text_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hits = [_eval_hit("chunk-1", 50)]
-    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
     monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: hits)
-    monkeypatch.setattr("rule_proof.cli.answer_question", lambda text, context, *, llm: "text only")
+    monkeypatch.setattr("rule_proof.cli.answer_question", lambda text, context: "text only")
 
     def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
         raise AssertionError("clip extraction should not run")
@@ -272,13 +263,17 @@ def test_ask_with_clip_reports_no_results(
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
-    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
-    monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: [])
+    frame = tmp_path / "frame_000001.jpg"
+    frame.write_bytes(b"jpg")
+    monkeypatch.setattr(
+        "rule_proof.cli.extract_frames",
+        lambda source, output_dir, *, fps: [frame],
+    )
 
-    def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
-        raise AssertionError("clip extraction should not run")
+    def fake_review(*args: object, **kwargs: object) -> ClipVerdict:
+        raise NoRulebookResultsError("No rulebook results found")
 
-    monkeypatch.setattr("rule_proof.cli.extract_frames", fail_extract)
+    monkeypatch.setattr("rule_proof.cli.review_clip", fake_review)
 
     result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 
@@ -292,11 +287,6 @@ def test_ask_with_clip_reports_processing_error(
 ) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
-    monkeypatch.setattr("rule_proof.cli.LLM.load", lambda: "llm")
-    monkeypatch.setattr(
-        "rule_proof.cli.query_chunks",
-        lambda *args, **kwargs: [_eval_hit("chunk-1", 50)],
-    )
 
     def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
         raise VideoProcessingError("ffmpeg failed")

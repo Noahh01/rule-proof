@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from rule_proof.retrieval.embeddings import VECTOR_DIM
-from rule_proof.store import TABLE_NAME, ChunkRecord, write_chunks
+from rule_proof.services.storage import TABLE_NAME, ChunkRecord, write_chunks
 
 
 def _record(**overrides: object) -> ChunkRecord:

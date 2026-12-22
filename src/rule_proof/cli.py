@@ -13,6 +13,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from rule_proof import __version__
+from rule_proof.agents.qa import answer_question
 from rule_proof.eval import (
     BOOTSTRAP_RESAMPLES,
     DEFAULT_EVAL_LIMIT,
@@ -28,15 +29,20 @@ from rule_proof.eval import (
 )
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.llm import LLM, answer_question, answer_video_question
+from rule_proof.retrieval.multi_query import NoRulebookResultsError
 from rule_proof.retrieval.query import (
     DEFAULT_CANDIDATE_LIMIT,
     DEFAULT_NEIGHBOR_HITS,
     SearchHit,
     query_chunks,
 )
-from rule_proof.store import DEFAULT_DB_PATH
-from rule_proof.video import DEFAULT_FRAME_FPS, VideoProcessingError, extract_frames
+from rule_proof.services.storage import DEFAULT_DB_PATH
+from rule_proof.services.video_processor import (
+    DEFAULT_FRAME_FPS,
+    VideoProcessingError,
+    extract_frames,
+)
+from rule_proof.workflows import review_clip
 
 app = typer.Typer(add_completion=False)
 
@@ -318,38 +324,44 @@ def ask(
 ) -> None:
     """Answer a question using retrieved rulebook context and an LLM."""
     try:
-        llm = LLM.load()
-    except ValueError as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
-    hits = query_chunks(
-        text,
-        db_path=db,
-        limit=limit,
-        candidate_limit=candidates,
-        neighbor_hits=neighbor_hits,
-    )
-    if not hits:
-        typer.echo("No results.")
-        raise typer.Exit(code=1)
-    try:
         if clip is None:
-            output = answer_question(text, hits, llm=llm)
+            hits = query_chunks(
+                text,
+                db_path=db,
+                limit=limit,
+                candidate_limit=candidates,
+                neighbor_hits=neighbor_hits,
+            )
+            if not hits:
+                typer.echo("No results.")
+                raise typer.Exit(code=1)
+            output = answer_question(text, hits)
         else:
             with tempfile.TemporaryDirectory() as temp_dir:
                 frames = extract_frames(clip, Path(temp_dir), fps=DEFAULT_FRAME_FPS)
-                verdict = answer_video_question(
+                verdict = review_clip(
                     text,
-                    hits,
                     frames,
                     fps=DEFAULT_FRAME_FPS,
-                    llm=llm,
+                    db_path=db,
+                    limit=limit,
+                    candidate_limit=candidates,
+                    neighbor_hits=neighbor_hits,
                 )
             output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
-    except (VideoProcessingError, FileNotFoundError, ValueError) as exc:
+    except NoRulebookResultsError as exc:
+        typer.echo("No results.")
+        raise typer.Exit(code=1) from exc
+    except (VideoProcessingError, FileNotFoundError) as exc:
         typer.echo(f"Video error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    except (OpenAIError, RuntimeError) as exc:
+    except OpenAIError as exc:
+        typer.echo(f"LLM error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    except RuntimeError as exc:
         typer.echo(f"LLM error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(output)

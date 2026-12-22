@@ -15,7 +15,7 @@ from rule_proof.retrieval.query import (
     search_chunks,
 )
 from rule_proof.retrieval.reranker import Reranker
-from rule_proof.store import DEFAULT_DB_PATH
+from rule_proof.services.storage import DEFAULT_DB_PATH
 
 DEFAULT_EVAL_PATH = Path("evals/nfl_rulebook.yaml")
 DEFAULT_EVAL_LIMIT = 5

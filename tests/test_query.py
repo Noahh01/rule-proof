@@ -4,7 +4,7 @@ import pytest
 
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import SearchHit, expand_neighbors, rerank_hits, search_chunks
-from rule_proof.store import ChunkRecord, write_chunks
+from rule_proof.services.storage import ChunkRecord, write_chunks
 
 
 def _record(

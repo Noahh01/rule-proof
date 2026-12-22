@@ -12,26 +12,26 @@ uv sync
 ```
 
 The first `ingest` / `query` run downloads the local embedding and reranker
-models from Hugging Face; after that everything runs locally.
+models from Hugging Face; after that retrieval stays local. Clip review also
+requires `ffmpeg`.
 
 ## The idea
 
 The goal is to take a rulebook PDF and a clip/play description, find the relevant
-rules, and eventually produce a verdict with citations. The current system is
-the **retrieval layer**: it ingests a PDF into a local searchable store and
-returns the best context chunks for a query.
+rules, and produce a verdict with citations. The core is a local retrieval
+pipeline over one rulebook store; `ask` uses Agno agents over that retrieval.
 
 Design principles:
 
-- **Local-first** — models and data stay on this machine. No API keys or network
-  services are needed after the one-time model downloads.
+- **Local-first** — rulebooks, embeddings, reranking, and the LanceDB store stay
+  on this machine; only the configured LLM endpoint is remote.
 - **Text-first** — generic PDF text extraction, no NFL-specific parsers or
   regexes. The same pipeline should work for any rulebook PDF.
 - **Single store** — one LanceDB `chunks` table in `data/lancedb`.
 - **Metadata, not boundaries** — page fields are tracked on chunks for citation;
   page boundaries do not force chunk boundaries.
-- **Local models only** — Harrier for embeddings, `bge-reranker-v2-m3` for
-  reranking.
+- **Local models for retrieval** — Harrier for embeddings, `bge-reranker-v2-m3`
+  for reranking.
 
 ### Overview
 
@@ -82,7 +82,8 @@ Query:
 | 7 | Output | `SearchHit` with text, pages, score, `is_neighbor` | Feeds `query` output and `ask` context |
 
 `ask` uses the same retrieval, formats those hits with source/pages/chunk ID, and
-makes one LLM call. There is no multi-turn chat layer yet.
+answers through an Agno agent. With `--clip` it runs the three-agent Agno workflow
+instead. There is no multi-turn chat layer yet.
 
 **Module map**
 
@@ -91,9 +92,10 @@ makes one LLM call. There is no multi-turn chat layer yet.
 | PDF → pages / offsets | `src/rule_proof/ingest/pdf.py`, `pages.py` |
 | Stream → chunks | `src/rule_proof/ingest/chunking.py`, `pipeline.py` |
 | Embeddings | `src/rule_proof/retrieval/embeddings.py` |
-| Store + FTS | `src/rule_proof/store.py` |
+| Store + FTS | `src/rule_proof/services/storage.py` |
 | Hybrid search + rerank + neighbors | `src/rule_proof/retrieval/query.py`, `reranker.py` |
-| LLM answer | `src/rule_proof/llm.py` |
+| Text answer | `src/rule_proof/agents/qa.py` |
+| Clip review workflow | `src/rule_proof/agents/`, `workflows/clip_review.py` |
 | Retrieval metrics | `src/rule_proof/eval.py` |
 
 **Caveats**
@@ -108,8 +110,9 @@ makes one LLM call. There is no multi-turn chat layer yet.
 ## Asking an LLM (`rule-proof ask`)
 
 `ask` runs the same retrieval pipeline, formats the returned chunks (source,
-pages, chunk ID, text), and sends them to an OpenAI-compatible chat completions
-endpoint. Pass `--clip PATH` to include a video clip in the same single call.
+pages, chunk ID, text), and answers through an Agno agent backed by the
+configured OpenAI-compatible endpoint. Pass `--clip PATH` to run the three-agent
+Agno clip-review workflow instead.
 
 ### Configuration
 
@@ -119,13 +122,17 @@ Create a `.env` file (gitignored) or export environment variables:
 LLM_API_KEY=sk-or-...
 LLM_MODEL=openai/gpt-4o-mini
 LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_QUERY_MODEL=...    # optional: query planner override
+LLM_VERDICT_MODEL=...  # optional: verdict agent override
 ```
 
 - `LLM_BASE_URL` defaults to OpenRouter.
 - Change `LLM_BASE_URL` and `LLM_MODEL` to point at any OpenAI-compatible
   endpoint (local vLLM/Ollama/LM Studio, etc.) without changing code.
-- The request sends only the question and retrieved rulebook context to the
-  configured endpoint; retrieval itself stays local.
+- `LLM_QUERY_MODEL` and `LLM_VERDICT_MODEL` override the model for Agents 2
+  and 3; both fall back to `LLM_MODEL` when unset.
+- Text-only `ask` sends the question and retrieved rulebook context; retrieval
+  itself stays local.
 
 ### Run
 
@@ -133,8 +140,8 @@ LLM_BASE_URL=https://openrouter.ai/api/v1
 uv run rule-proof ask "What makes a facemask tackle a foul?"
 ```
 
-With a clip (requires `ffmpeg`; frames are extracted at 5 FPS and sent as
-timestamp-labeled images):
+With a clip (requires `ffmpeg`; frames are extracted at 5 FPS, max 720p and 15s,
+and sent as timestamp-labeled images):
 
 ```bash
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
@@ -146,10 +153,15 @@ The prompt tells the model to:
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
 
-With `--clip`, the model also receives 5 FPS timestamp-labeled frames and is told
-to decide whether the visible action should be a penalty, returning a structured
-verdict (penalty, no penalty, or insufficient evidence) and a concise reason
-using the clip and retrieved rulebook context.
+With `--clip`, an Agno workflow runs three agents plus a local retrieval step:
+1. **Observer** watches 5 FPS timestamp-labeled frames and extracts visible facts
+   (no question or rulebook).
+2. **Query planner** turns those facts plus the question into 1–3 targeted rulebook
+   queries.
+3. **Retrieval** runs each query, merges hits with RRF, and expands neighbors.
+4. **Verdict** uses the facts, retrieved rulebook context, and question to return a
+   structured verdict (penalty, no penalty, or insufficient evidence) and a concise
+   reason.
 
 ## Evaluating retrieval (`rule-proof eval`)
 
@@ -248,7 +260,7 @@ stays about retrieval ordering.
 | RRF | combining two incomparable ranked lists cheaply |
 | Cross-encoder rerank | precise ordering of top candidates |
 | Neighbor expansion | surrounding rule context around the best hits |
-| LLM (`ask`) | turns retrieved context into a cited answer |
+| Agno agent (`ask`) | turns retrieved context into a cited answer |
 
 ## Code map
 
@@ -260,11 +272,14 @@ stays about retrieval ordering.
 | `src/rule_proof/ingest/chunking.py` | Chonkie recursive token-budgeted chunking |
 | `src/rule_proof/ingest/pipeline.py` | Ingestion orchestration |
 | `src/rule_proof/retrieval/embeddings.py` | Harrier wrapper: document and query encoding |
-| `src/rule_proof/store.py` | LanceDB schema, write, FTS index creation |
+| `src/rule_proof/services/storage.py` | LanceDB schema, write, FTS index creation |
 | `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion |
 | `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
-| `src/rule_proof/llm.py` | OpenAI-compatible LLM client + prompt formatting |
-| `src/rule_proof/video.py` | `ffmpeg` frame extraction + image data URLs |
+| `src/rule_proof/retrieval/multi_query.py` | Multi-query retrieval merge (RRF) for planned queries |
+| `src/rule_proof/agents/` | Agno agents: rulebook Q&A, clip observer, rule-query planner, verdict |
+| `src/rule_proof/workflows/clip_review.py` | Agno workflow: observe → plan queries → retrieve → verdict |
+| `src/rule_proof/retrieval/context.py` | Format retrieved chunks with source/page labels |
+| `src/rule_proof/services/video_processor.py` | `ffmpeg` frame extraction + image data URLs |
 | `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
 | `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |
 | `evals/nfl_rulebook.yaml` | Labeled NFL rulebook queries + graded expected/related pages |
@@ -283,7 +298,7 @@ uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-h
 # Ask the LLM using the same retrieved context
 uv run rule-proof ask "What makes a facemask tackle a foul?"
 
-# Ask about a clip using retrieved context + the video in one call
+# Run the Agno clip-review workflow (observe → plan queries → retrieve → verdict)
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
 
 # Evaluate Hybrid vs Hybrid + Rerank on the labeled query set
@@ -292,8 +307,8 @@ uv run rule-proof eval
 
 ## Current limits / next steps
 
-- **No multi-turn chat/agent layer yet** — `ask` is a single question → answer
-  call; Agno/chat history can be added later if needed.
+- **No multi-turn chat/history yet** — `ask` is single-turn; the Agno clip
+  workflow does not persist sessions or history yet.
 - **No OCR/layout parsing** — text-layer PDFs only.
 - **Single corpus** — re-ingesting overwrites the table; no multi-document
   append/upsert.

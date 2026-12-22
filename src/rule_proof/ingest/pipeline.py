@@ -3,7 +3,7 @@ from pathlib import Path
 from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE, build_chunker, chunk_pages
 from rule_proof.ingest.pdf import extract_pages
 from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.store import DEFAULT_DB_PATH, ChunkRecord, write_chunks
+from rule_proof.services.storage import DEFAULT_DB_PATH, ChunkRecord, write_chunks
 
 
 def ingest_pdf(

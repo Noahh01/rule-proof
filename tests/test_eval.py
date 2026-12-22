@@ -15,7 +15,7 @@ from rule_proof.eval import (
 )
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import SearchHit
-from rule_proof.store import ChunkRecord, write_chunks
+from rule_proof.services.storage import ChunkRecord, write_chunks
 
 
 def _hit(
