@@ -1,9 +1,15 @@
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Self
 
 from sentence_transformers import CrossEncoder
 
 MODEL_ID = "BAAI/bge-reranker-v2-m3"
+
+
+@lru_cache(maxsize=1)
+def _load_model() -> CrossEncoder:
+    return CrossEncoder(MODEL_ID, model_kwargs={"dtype": "auto"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +29,7 @@ class Reranker:
         Returns:
             A ready-to-use reranker.
         """
-        return cls(CrossEncoder(MODEL_ID, model_kwargs={"dtype": "auto"}))
+        return cls(_load_model())
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         """Score each text for relevance to the query.

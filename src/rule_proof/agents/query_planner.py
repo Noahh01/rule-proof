@@ -55,4 +55,4 @@ def run_query_planner(agent: Agent, facts: str, question: str) -> list[str]:
     queries = list(dict.fromkeys(query.strip() for query in plan.queries if query.strip()))
     if not queries:
         raise RuntimeError("LLM returned no rule queries")
-    return queries[:3]
+    return queries

@@ -224,7 +224,6 @@ def query_chunks(
     """
     embedder = Embedder.load()
     vector = embedder.encode_query(question)
-    del embedder
     candidates = search_chunks(
         db_path,
         question,

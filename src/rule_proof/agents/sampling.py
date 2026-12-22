@@ -18,7 +18,11 @@ def clip_review_sampling_options(model: str) -> dict[str, object]:
         Keyword arguments for the Agno chat model.
     """
     if "nemotron" in model:
-        return {"temperature": 0.6, "top_p": 0.95}
+        return {
+            "temperature": 0.6,
+            "top_p": 0.95,
+            "extra_body": {"reasoning_effort": "low"},
+        }
     if "glm" in model:
         return {
             "temperature": 1.0,

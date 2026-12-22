@@ -87,6 +87,22 @@ def test_run_observer_rejects_empty_facts(tmp_path: Path) -> None:
         run_observer(_FakeAgent(ClipFacts(facts="  ")), [frame], fps=5)  # type: ignore[arg-type]
 
 
+def test_clip_rule_queries_rejects_more_than_three_queries() -> None:
+    with pytest.raises(ValidationError):
+        ClipRuleQueries(queries=["one", "two", "three", "four"])
+
+
+def test_run_query_planner_rejects_more_than_three_queries() -> None:
+    agent = _FakeAgent({"queries": ["one", "two", "three", "four"]})
+
+    with pytest.raises(RuntimeError, match="invalid rule queries"):
+        run_query_planner(
+            agent,  # type: ignore[arg-type]
+            "Defender hits receiver before ball arrives.",
+            "Is this a penalty?",
+        )
+
+
 def test_run_query_planner_returns_cleaned_queries() -> None:
     agent = _FakeAgent(
         ClipRuleQueries(
@@ -94,8 +110,6 @@ def test_run_query_planner_returns_cleaned_queries() -> None:
                 " defensive pass interference ",
                 "helmet contact defenseless receiver",
                 "defensive pass interference",
-                "third query",
-                "fourth query",
             ]
         )
     )
@@ -106,14 +120,10 @@ def test_run_query_planner_returns_cleaned_queries() -> None:
         "Is this a penalty?",
     )
 
-    assert (
-        queries
-        == [
-            "defensive pass interference",
-            "helmet contact defenseless receiver",
-            "third query",
-        ][:3]
-    )
+    assert queries == [
+        "defensive pass interference",
+        "helmet contact defenseless receiver",
+    ]
     assert "CLIP FACTS:\nDefender hits receiver before ball arrives." in agent.inputs[0]  # type: ignore[operator]
 
 
@@ -159,6 +169,21 @@ def test_build_chat_model_uses_settings_and_sampling() -> None:
     assert model.id == "z-ai/glm-5.3-flash"
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 1.0
+    assert model.top_p == 0.95
+    assert model.extra_body == {"reasoning_effort": "low"}
+
+
+def test_build_chat_model_sets_low_reasoning_for_nemotron() -> None:
+    settings = Settings(
+        _env_file=None,
+        llm_api_key=SecretStr("key"),
+        llm_model="nvidia/nemotron-3.5-super-vl:free",
+        llm_base_url="https://openrouter.ai/api/v1",
+    )
+
+    model = build_chat_model("nvidia/nemotron-3.5-super-vl:free", settings)
+
+    assert model.temperature == 0.6
     assert model.top_p == 0.95
     assert model.extra_body == {"reasoning_effort": "low"}
 

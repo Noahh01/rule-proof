@@ -1,10 +1,16 @@
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Self
 
 from sentence_transformers import SentenceTransformer
 
 MODEL_ID = "microsoft/harrier-oss-v1-0.6b"
 VECTOR_DIM = 1024
+
+
+@lru_cache(maxsize=1)
+def _load_model() -> SentenceTransformer:
+    return SentenceTransformer(MODEL_ID, model_kwargs={"dtype": "auto"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +30,7 @@ class Embedder:
         Returns:
             A ready-to-use embedder.
         """
-        return cls(SentenceTransformer(MODEL_ID, model_kwargs={"dtype": "auto"}))
+        return cls(_load_model())
 
     def encode(self, texts: list[str]) -> list[list[float]]:
         """Encode texts into normalized 1024-dimensional vectors.
