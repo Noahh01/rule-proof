@@ -11,8 +11,14 @@ CLIP_OBSERVER_PROMPT = (
     "Describe exactly what visibly happens in the scene, in chronological order and one "
     "paragraph: each participant's actions and movement, and any physical contact—who "
     "makes contact with whom, which body parts are involved, and how it happens "
-    "relative to the play. If contact or an action is obscured, say it is unclear rather "
-    "than saying it did not happen. Report only visible facts; no rules or penalties."
+    "relative to the play. Identify participants consistently across frames, and note "
+    "camera angle, occlusion, or frame limits when they affect what can be seen. Report "
+    "visible contact directly even if it is brief, incidental, or partially obscured; "
+    "never omit it or describe it as non-contact. Do not infer actions or contact "
+    "between frames that are not visible. Never say there is no contact unless the "
+    "relevant body parts are visibly separated; if contact status is unclear, say it is "
+    "unclear rather than saying it did not happen. Report only visible facts; no rules "
+    "or penalties."
 )
 CLIP_OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
 

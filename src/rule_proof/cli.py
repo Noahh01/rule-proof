@@ -2,6 +2,7 @@ import io
 import shutil
 import tempfile
 import textwrap
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated
 
@@ -425,6 +426,10 @@ def ask(
         int | None,
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
     ] = None,
+    frames_dir: Annotated[
+        Path | None,
+        typer.Option(help="Directory to save extracted frames instead of using a temporary one."),
+    ] = None,
 ) -> None:
     """Review a video clip and answer a question about it.
 
@@ -435,6 +440,7 @@ def ask(
         candidates: Number of hybrid-search candidates to rerank.
         neighbor_hits: Top-ranked hits to expand with adjacent chunks.
         clip: Video clip to analyze.
+        frames_dir: Optional directory to keep extracted frames for inspection.
     """
     try:
         config = _settings(
@@ -445,8 +451,9 @@ def ask(
                 "neighbor_hits": neighbor_hits,
             }
         )
-        with tempfile.TemporaryDirectory() as temp_dir:
-            frames = extract_frames(clip, Path(temp_dir), config.video)
+        directory = tempfile.TemporaryDirectory() if frames_dir is None else nullcontext(frames_dir)
+        with directory as frame_dir:
+            frames = extract_frames(clip, Path(frame_dir), config.video)
             verdict = ClipReviewService(config).review(text, frames)
         output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
     except NoRulebookResultsError as exc:

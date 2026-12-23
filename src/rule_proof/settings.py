@@ -33,9 +33,9 @@ class LLMSettings(_EnvSettings):
     base_url: str = DEFAULT_LLM_BASE_URL
     query_model: str | None = None
     verdict_model: str | None = None
-    temperature: float = Field(default=0.5, ge=0)
-    query_temperature: float = Field(default=0.6, ge=0)
-    verdict_temperature: float = Field(default=0.6, ge=0)
+    temperature: float = Field(default=0.2, ge=0)
+    query_temperature: float = Field(default=0.3, ge=0)
+    verdict_temperature: float = Field(default=0.2, ge=0)
     top_p: float = Field(default=0.95, gt=0, le=1)
     extra_body: dict[str, str | float | int] = Field(
         default_factory=lambda: {"reasoning_effort": "low"}

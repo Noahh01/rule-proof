@@ -236,6 +236,46 @@ def test_ask_with_clip_retrieves_context_and_answers(
     assert settings.retrieval.neighbor_hits == 1
 
 
+def test_ask_with_clip_can_keep_frames_in_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"source")
+    frames_dir = tmp_path / "frames"
+    frame = frames_dir / "frame_000001.jpg"
+    calls: dict[str, object] = {}
+
+    def fake_extract(
+        source: Path,
+        output_dir: Path,
+        settings: VideoSettings,
+    ) -> list[Path]:
+        calls["output_dir"] = output_dir
+        output_dir.mkdir(parents=True, exist_ok=True)
+        frame.write_bytes(b"jpg")
+        return [frame]
+
+    class FakeClipReviewService:
+        def __init__(self, settings: Settings) -> None:
+            pass
+
+        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+            return ClipVerdict(verdict="No penalty", reason="reason")
+
+    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
+    monkeypatch.setattr("rule_proof.cli.ClipReviewService", FakeClipReviewService)
+
+    result = CliRunner().invoke(
+        app,
+        ["ask", "What happened?", "--clip", str(clip), "--frames-dir", str(frames_dir)],
+    )
+
+    assert result.exit_code == 0
+    assert calls["output_dir"] == frames_dir
+    assert frame.exists()
+
+
 def test_ask_with_clip_reports_no_results(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

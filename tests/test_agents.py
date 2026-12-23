@@ -127,7 +127,7 @@ def test_chat_model_service_uses_settings_and_sampling() -> None:
 
     assert model.id == "z-ai/glm-5.3-flash"
     assert model.base_url == "https://openrouter.ai/api/v1"
-    assert model.temperature == 0.5
+    assert model.temperature == 0.2
     assert model.top_p == 0.95
     assert model.extra_body == {"reasoning_effort": "low"}
 
@@ -150,9 +150,9 @@ def test_chat_model_service_applies_temperature_override() -> None:
 def test_llm_settings_define_sampling_defaults() -> None:
     settings = LLMSettings(_env_file=None)
 
-    assert settings.temperature == 0.5
-    assert settings.query_temperature == 0.6
-    assert settings.verdict_temperature == 0.6
+    assert settings.temperature == 0.2
+    assert settings.query_temperature == 0.3
+    assert settings.verdict_temperature == 0.2
     assert settings.top_p == 0.95
     assert settings.extra_body == {"reasoning_effort": "low"}
 

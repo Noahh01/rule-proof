@@ -121,9 +121,9 @@ LLM_MODEL=openai/gpt-4o-mini
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_QUERY_MODEL=...    # optional: query planner override
 LLM_VERDICT_MODEL=...  # optional: verdict agent override
-LLM_TEMPERATURE=0.5
-LLM_QUERY_TEMPERATURE=0.6
-LLM_VERDICT_TEMPERATURE=0.6
+LLM_TEMPERATURE=0.2
+LLM_QUERY_TEMPERATURE=0.3
+LLM_VERDICT_TEMPERATURE=0.2
 LLM_TOP_P=0.95
 
 RETRIEVAL_DB_PATH=data/lancedb
@@ -161,7 +161,9 @@ uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.m
 ```
 
 Frames are extracted with `ffmpeg` at 5 FPS, max 720p and 15s, and sent as
-timestamp-labeled images. The verdict prompt tells the model to:
+timestamp-labeled images. Pass `--frames-dir data/frames/clip1` to keep the
+extracted frames for inspection; `data/` is gitignored. The verdict prompt tells
+the model to:
 - use only the clip facts and retrieved rulebook context,
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
