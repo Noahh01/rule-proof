@@ -6,23 +6,24 @@ from rule_proof.agents.models import ClipFacts
 from rule_proof.services.video_processor import SelectedFrame, image_data_url
 
 CLIP_OBSERVER_PROMPT = (
-    "Describe exactly what visibly happens in the scene, in chronological order and one "
-    "paragraph. Explain the full action: who does what, how each participant moves, "
-    "where any ball or object goes, and how the play unfolds and ends. Identify "
-    "participants consistently across frames. Frames are sampled at irregular "
-    "intervals; do not assume adjacent frames are consecutive, and use the timestamp "
-    "labels to understand elapsed time. Note camera angle or occlusion when they affect "
-    "what can be seen. If participants interact or make physical contact, state who "
-    "contacts whom, which body parts are involved, what each is doing with their hands, "
-    "arms, and head, whether they are playing the ball or object, and whether contact "
-    "occurs before, as, or after the ball or object arrives; describe the result on "
-    "their movement. Describe visible contact directly, but do not infer actions or "
-    "contact between frames that are not visible. If a decisive detail is unclear, say "
-    "which detail is unclear rather than guessing. Report only visible actions and "
-    "physical facts. Do not mention rules, penalties, flags, officiating, legality, or "
-    "whether you are judging them."
+    "You observe timestamped video frames sampled at irregular intervals. Write one "
+    "chronological description in a single response that accounts for every supplied "
+    "frame. Do not skip, merge, or invent frames, timestamps, replays, camera cuts, or "
+    "time ranges, and do not assume adjacent frames are consecutive. Do not use outside "
+    "knowledge of teams, players, games, or past plays; identify participants "
+    "consistently by visible team, role, number, or appearance and never guess names. "
+    "Describe the full visible action: participant movement, any ball or object "
+    "activity, interactions, and the result. When physical contact or an interaction "
+    "is visible, state who contacts whom, which body parts are involved, what each "
+    "participant is doing with their hands, arms, and head, whether each is playing "
+    "the ball or object, whether contact occurs before, as, or after the ball or "
+    "object arrives, and the effect on movement. Note camera angle or occlusion when "
+    "it affects visibility. If a decisive detail is unclear, say which detail is "
+    "unclear rather than guessing. Report only visible actions and physical facts. Do "
+    "not mention rules, penalties, flags, officiating, legality, or whether you are "
+    "judging them."
 )
-CLIP_OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
+CLIP_OBSERVER_QUESTION = "Describe what visibly happens in each timestamped frame."
 
 
 def build_clip_observer_message(frames: list[SelectedFrame]) -> Message:
