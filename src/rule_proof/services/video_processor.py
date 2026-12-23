@@ -187,6 +187,46 @@ def _select_indices(
     return sorted(selected)
 
 
+def _focus_box(
+    boxes: np.ndarray,
+    confidences: np.ndarray,
+    frame_shape: tuple[int, int],
+) -> tuple[int, int, int, int] | None:
+    if len(boxes) == 0:
+        return None
+    height, width = frame_shape
+    candidates = []
+    for box, confidence in zip(boxes, confidences, strict=True):
+        x1, y1, x2, y2 = (float(value) for value in box)
+        area = max(x2 - x1, 0.0) * max(y2 - y1, 0.0)
+        if area < 0.002 * width * height:
+            continue
+        candidates.append((area * float(confidence), x1, y1, x2, y2))
+    if not candidates:
+        return None
+    _, px1, py1, px2, py2 = max(candidates, key=lambda item: item[0])
+    pscale = max(px2 - px1, py2 - py1)
+    pcenter = ((px1 + px2) / 2, (py1 + py2) / 2)
+    selected = [(px1, py1, px2, py2)]
+    for _, x1, y1, x2, y2 in candidates[1:]:
+        center = ((x1 + x2) / 2, (y1 + y2) / 2)
+        distance = ((center[0] - pcenter[0]) ** 2 + (center[1] - pcenter[1]) ** 2) ** 0.5
+        if distance <= 2.0 * pscale:
+            selected.append((x1, y1, x2, y2))
+    x1 = min(box[0] for box in selected)
+    y1 = min(box[1] for box in selected)
+    x2 = max(box[2] for box in selected)
+    y2 = max(box[3] for box in selected)
+    pad = 0.5 * max(x2 - x1, y2 - y1)
+    left = max(0, int(x1 - pad))
+    top = max(0, int(y1 - pad))
+    right = min(width, int(x2 + pad))
+    bottom = min(height, int(y2 + pad))
+    if right - left < 2 or bottom - top < 2:
+        return None
+    return left, top, right, bottom
+
+
 def select_major_frames(
     source: Path,
     output_dir: Path,
@@ -242,6 +282,8 @@ def select_major_frames(
     selected = _select_indices(rows, settings)
     selected_set = set(selected)
     output_dir.mkdir(parents=True, exist_ok=True)
+    crops_dir = output_dir / "crops"
+    crops_dir.mkdir(exist_ok=True)
     saved: list[SelectedFrame] = []
     row_times = {index: timestamp for index, timestamp, _ in rows}
     for index, _, image in _iter_video_frames(
@@ -254,6 +296,29 @@ def select_major_frames(
         timestamp = row_times[index]
         path = output_dir / f"frame_{index:06d}_{timestamp:05.2f}s.jpg"
         cv2.imwrite(str(path), image)
+        prediction = model.predict(
+            image,
+            conf=settings.confidence,
+            device=device,
+            verbose=False,
+        )[0]
+        box = _focus_box(
+            prediction.boxes.xyxy.cpu().numpy(),
+            prediction.boxes.conf.cpu().numpy(),
+            image.shape[:2],
+        )
+        if box is not None:
+            left, top, right, bottom = box
+            crop = image[top:bottom, left:right]
+            scale = min(1.0, 1024 / max(crop.shape[:2]))
+            if scale < 1.0:
+                crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            crop_scale = 640 / max(crop.shape[:2])
+            if crop_scale > 1.0:
+                crop = cv2.resize(
+                    crop, None, fx=crop_scale, fy=crop_scale, interpolation=cv2.INTER_CUBIC
+                )
+            cv2.imwrite(str(crops_dir / path.name), crop, [cv2.IMWRITE_JPEG_QUALITY, 95])
         saved.append(SelectedFrame(index=index, timestamp=timestamp, path=path))
     return saved
 

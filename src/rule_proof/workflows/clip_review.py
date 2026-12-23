@@ -53,6 +53,14 @@ class ClipReviewService:
             RuntimeError: If a workflow step returns invalid output.
         """
 
+        def prepare_plan_input(step_input: StepInput) -> StepOutput:
+            observed = step_input.get_step_content("observe_clip")
+            if not isinstance(observed, ClipFacts):
+                raise RuntimeError("Observed clip facts are invalid")
+            return StepOutput(
+                content=f"CLIP FACTS:\n{observed.facts}\n\nUSER QUESTION:\n{question}"
+            )
+
         def retrieve(step_input: StepInput) -> StepOutput:
             observed = step_input.get_step_content("observe_clip")
             if not isinstance(observed, ClipFacts):
@@ -67,15 +75,15 @@ class ClipReviewService:
             name="clip_review",
             steps=[
                 Step(name="observe_clip", agent=self._observer),
+                Step(name="prepare_plan_input", executor=prepare_plan_input),
                 Step(name="plan_queries", agent=self._query_planner),
                 Step(name="retrieve_rules", executor=retrieve),
                 Step(name="decide_verdict", agent=self._verdict),
             ],
-            add_dependencies_to_context=True,
             telemetry=False,
         )
         input_message = build_clip_observer_message(frames)
-        result = workflow.run(input=input_message, dependencies={"question": question})
+        result = workflow.run(input=input_message)
         if not isinstance(result.content, ClipVerdict):
             raise RuntimeError("Clip verdict workflow returned invalid output")
         return result.content

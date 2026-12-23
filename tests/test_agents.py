@@ -291,7 +291,10 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         ("clip_verdict", "verdict/model"),
     ]
     assert isinstance(agent_inputs[0], Message)
-    assert isinstance(agent_inputs[1], ClipFacts)
+    assert isinstance(agent_inputs[1], str)
+    assert "CLIP FACTS:\nfacts" in agent_inputs[1]
+    assert "USER QUESTION:\nquestion" in agent_inputs[1]
     assert isinstance(agent_inputs[2], str)
     assert "CLIP FACTS:\nfacts" in agent_inputs[2]
-    assert dependencies == [{"question": "question"}] * 3
+    assert "USER QUESTION:\nquestion" in agent_inputs[2]
+    assert dependencies == [None, None, None]

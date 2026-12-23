@@ -1,8 +1,10 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from rule_proof.services.video_processor import (
+    _focus_box,
     _score_state,
     _select_indices,
     image_data_url,
@@ -46,6 +48,22 @@ def test_select_indices_keeps_coverage_and_top_event_frame() -> None:
     assert selected[0] == 0
     assert selected[-1] == 100
     assert 48 in selected
+
+
+def test_focus_box_includes_nearby_players_not_distant_ones() -> None:
+    boxes = np.array(
+        [[100, 100, 150, 200], [160, 105, 210, 205], [600, 100, 650, 200]],
+        dtype=np.float32,
+    )
+    confidences = np.array([0.9, 0.8, 0.9], dtype=np.float32)
+
+    box = _focus_box(boxes, confidences, (400, 800))
+
+    assert box is not None
+    left, top, right, bottom = box
+    assert left <= 100 and top <= 100
+    assert right >= 210 and bottom >= 205
+    assert right < 600
 
 
 def test_first_frame_has_zero_state_score() -> None:
