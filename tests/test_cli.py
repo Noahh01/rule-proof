@@ -8,7 +8,7 @@ from rule_proof.cli import _format_text, _render_eval_report, _render_results, a
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError
-from rule_proof.services.video_processor import VideoProcessingError
+from rule_proof.services.video_processor import SelectedFrame, VideoProcessingError
 from rule_proof.settings import EvalSettings, RetrievalSettings, Settings, VideoSettings
 
 
@@ -183,15 +183,15 @@ def test_ask_with_clip_retrieves_context_and_answers(
         source: Path,
         output_dir: Path,
         settings: VideoSettings,
-    ) -> list[Path]:
-        calls["extract"] = (source, settings.fps)
-        return [frame]
+    ) -> list[SelectedFrame]:
+        calls["extract"] = (source, output_dir)
+        return [SelectedFrame(0, 0.0, frame)]
 
     class FakeClipReviewService:
         def __init__(self, settings: Settings) -> None:
             calls["settings"] = settings
 
-        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+        def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
             calls["review"] = (question, frames)
             return ClipVerdict(
                 verdict="No penalty",
@@ -201,7 +201,7 @@ def test_ask_with_clip_retrieves_context_and_answers(
     def fail_retrieval_service(*args: object, **kwargs: object) -> object:
         raise AssertionError("clip path should retrieve inside ClipReviewService")
 
-    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
+    monkeypatch.setattr("rule_proof.cli.select_major_frames", fake_extract)
     monkeypatch.setattr("rule_proof.cli.ClipReviewService", FakeClipReviewService)
     monkeypatch.setattr("rule_proof.cli.RetrievalService", fail_retrieval_service)
 
@@ -225,10 +225,14 @@ def test_ask_with_clip_retrieves_context_and_answers(
     assert result.output.strip() == (
         "Verdict: No penalty\nReason: No foul visible [doc.pdf p. 50]."
     )
-    assert calls["extract"] == (clip, 5.0)
+    extract_call = calls["extract"]
+    assert isinstance(extract_call, tuple)
+    assert extract_call[0] == clip
     review_call = calls["review"]
     assert isinstance(review_call, tuple)
-    assert review_call == ("Was there a foul?", [frame])
+    assert review_call[0] == "Was there a foul?"
+    assert isinstance(review_call[1], list)
+    assert review_call[1][0].path == frame
     settings = calls["settings"]
     assert isinstance(settings, Settings)
     assert settings.retrieval.limit == 3
@@ -246,24 +250,24 @@ def test_ask_with_clip_can_keep_frames_in_directory(
     frame = frames_dir / "frame_000001.jpg"
     calls: dict[str, object] = {}
 
-    def fake_extract(
+    def fake_select(
         source: Path,
         output_dir: Path,
         settings: VideoSettings,
-    ) -> list[Path]:
+    ) -> list[SelectedFrame]:
         calls["output_dir"] = output_dir
         output_dir.mkdir(parents=True, exist_ok=True)
         frame.write_bytes(b"jpg")
-        return [frame]
+        return [SelectedFrame(0, 0.0, frame)]
 
     class FakeClipReviewService:
         def __init__(self, settings: Settings) -> None:
             pass
 
-        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+        def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
             return ClipVerdict(verdict="No penalty", reason="reason")
 
-    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
+    monkeypatch.setattr("rule_proof.cli.select_major_frames", fake_select)
     monkeypatch.setattr("rule_proof.cli.ClipReviewService", FakeClipReviewService)
 
     result = CliRunner().invoke(
@@ -285,15 +289,15 @@ def test_ask_with_clip_reports_no_results(
     frame = tmp_path / "frame_000001.jpg"
     frame.write_bytes(b"jpg")
     monkeypatch.setattr(
-        "rule_proof.cli.extract_frames",
-        lambda source, output_dir, settings: [frame],
+        "rule_proof.cli.select_major_frames",
+        lambda source, output_dir, settings: [SelectedFrame(0, 0.0, frame)],
     )
 
     class FailingClipReviewService:
         def __init__(self, settings: Settings) -> None:
             pass
 
-        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+        def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
             raise NoRulebookResultsError("No rulebook results found")
 
     monkeypatch.setattr("rule_proof.cli.ClipReviewService", FailingClipReviewService)
@@ -315,12 +319,12 @@ def test_ask_with_clip_reports_processing_error(
         source: Path,
         output_dir: Path,
         settings: VideoSettings,
-    ) -> list[Path]:
-        raise VideoProcessingError("ffmpeg failed")
+    ) -> list[SelectedFrame]:
+        raise VideoProcessingError("video failed")
 
-    monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
+    monkeypatch.setattr("rule_proof.cli.select_major_frames", fake_extract)
 
     result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 
     assert result.exit_code == 1
-    assert "Video error: ffmpeg failed" in result.output
+    assert "Video error: video failed" in result.output

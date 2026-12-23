@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from agno.workflow import Step, StepInput, StepOutput, Workflow
 
 from rule_proof.agents.clip_observer import (
@@ -14,6 +12,7 @@ from rule_proof.agents.clip_verdict import (
 from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.llm import ChatModelService
+from rule_proof.services.video_processor import SelectedFrame
 from rule_proof.settings import Settings
 
 
@@ -40,12 +39,12 @@ class ClipReviewService:
         )
         self._retrieval = RetrievalService(settings.retrieval)
 
-    def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+    def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
         """Observe a clip, retrieve relevant rules, and decide a verdict.
 
         Args:
             question: User's question about the clip.
-            frames: Frame image paths in chronological order.
+            frames: Selected evidence frames in chronological order.
 
         Returns:
             Structured penalty verdict and supporting reason.
@@ -72,9 +71,10 @@ class ClipReviewService:
                 Step(name="retrieve_rules", executor=retrieve),
                 Step(name="decide_verdict", agent=self._verdict),
             ],
+            add_dependencies_to_context=True,
             telemetry=False,
         )
-        input_message = build_clip_observer_message(frames, fps=self._settings.video.fps)
+        input_message = build_clip_observer_message(frames)
         result = workflow.run(input=input_message, dependencies={"question": question})
         if not isinstance(result.content, ClipVerdict):
             raise RuntimeError("Clip verdict workflow returned invalid output")

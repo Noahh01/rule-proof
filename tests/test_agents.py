@@ -16,6 +16,7 @@ from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
 from rule_proof.services.llm import ChatModelService
+from rule_proof.services.video_processor import SelectedFrame
 from rule_proof.settings import (
     DEFAULT_LLM_BASE_URL,
     LLMSettings,
@@ -45,7 +46,9 @@ def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> N
     first.write_bytes(b"a")
     second.write_bytes(b"b")
 
-    message = build_clip_observer_message([first, second], fps=5)
+    message = build_clip_observer_message(
+        [SelectedFrame(0, 0.0, first), SelectedFrame(1, 0.2, second)]
+    )
 
     assert isinstance(message, Message)
     assert message.role == "user"
@@ -62,7 +65,7 @@ def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> N
 
 def test_build_observer_message_rejects_empty_frames() -> None:
     with pytest.raises(ValueError, match="No frames"):
-        build_clip_observer_message([], fps=5)
+        build_clip_observer_message([])
 
 
 def test_clip_facts_rejects_empty_facts() -> None:
@@ -252,7 +255,7 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
             query_model="query/model",
             verdict_model="verdict/model",
         ),
-        video=VideoSettings(_env_file=None, fps=5.0),
+        video=VideoSettings(_env_file=None),
     )
     calls: list[tuple[str, str]] = []
     agent_inputs: list[object] = []
@@ -279,7 +282,7 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     monkeypatch.setattr("agno.agent.Agent.run", fake_run)
     monkeypatch.setattr(RetrievalService, "retrieve", lambda self, queries: [_hit()])
 
-    verdict = ClipReviewService(settings).review("question", [frame])
+    verdict = ClipReviewService(settings).review("question", [SelectedFrame(0, 0.0, frame)])
 
     assert verdict == ClipVerdict(verdict="Penalty", reason="reason")
     assert calls == [

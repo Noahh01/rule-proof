@@ -27,7 +27,7 @@ from rule_proof.eval import (
 from rule_proof.ingest.pipeline import ingest_pdf
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
-from rule_proof.services.video_processor import VideoProcessingError, extract_frames
+from rule_proof.services.video_processor import VideoProcessingError, select_major_frames
 from rule_proof.settings import Settings
 from rule_proof.workflows import ClipReviewService
 
@@ -453,7 +453,7 @@ def ask(
         )
         directory = tempfile.TemporaryDirectory() if frames_dir is None else nullcontext(frames_dir)
         with directory as frame_dir:
-            frames = extract_frames(clip, Path(frame_dir), config.video)
+            frames = select_major_frames(clip, Path(frame_dir), config.video)
             verdict = ClipReviewService(config).review(text, frames)
         output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
     except NoRulebookResultsError as exc:

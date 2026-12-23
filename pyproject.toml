@@ -9,12 +9,14 @@ dependencies = [
     "chonkie>=1.7.0",
     "lancedb>=0.42.1",
     "openai>=3.74.1",
+    "opencv-python-headless>=5.1.0.95",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.4.2",
     "pyyaml>=6.0.5",
     "sentence-transformers>=6.3.0",
     "typer>=0.29.5",
+    "ultralytics>=8.4.254",
 ]
 
 [project.scripts]

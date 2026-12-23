@@ -6,18 +6,23 @@ from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.query import SearchHit
 
 CLIP_VERDICT_PROMPT = (
-    "Use CLIP FACTS as the observed action; do not invent additional facts. Decide "
-    "whether the action should be a penalty using RULEBOOK CONTEXT and USER QUESTION. "
-    "Do not assume the foul named in the question applies. Contact alone is not a "
-    "penalty; normal hand-fighting, jockeying, or mutual contact is not a penalty. If "
-    "the facts or rule context are too unclear to evaluate an element, use Insufficient "
-    "evidence. Otherwise default to No penalty unless the facts clearly meet a rule's "
-    "elements. verdict: Penalty, No penalty, or Insufficient evidence. reason: concise, "
-    "proving the verdict by stating the rule's required element(s) and the visible clip "
-    "fact(s) that meet or fail them, citing the supporting page with the real filename "
-    "from the context metadata, e.g. [2026-NFL-Rulebook-Text.pdf p. 33]. Player ID is "
-    "secondary: use team + role + number when readable; otherwise use a simple "
-    "descriptor and never guess or stall on names. No timestamps or filler."
+    "Use only CLIP FACTS and RULEBOOK CONTEXT; do not invent facts or use outside "
+    "knowledge of teams, players, games, or historical plays. Decide whether the action "
+    "should be a penalty using the rule elements and the USER QUESTION. Do not assume "
+    "the foul named in the question applies. Contact alone is not a penalty; normal "
+    "hand-fighting, jockeying, or mutual contact is not a penalty. Use Penalty when the "
+    "facts clearly establish all required rule elements and no exception or permissible "
+    "act applies. Use No penalty when the facts clearly negate a required element or "
+    "clearly establish an exception or permissible act. Use Insufficient evidence when "
+    "a decisive fact needed to evaluate an element or exception is missing or unclear; "
+    "do not resolve missing facts by assuming either a foul or an exception. verdict: "
+    "Penalty, No penalty, or Insufficient evidence. reason: concise, stating "
+    "the rule's required element(s) and the visible clip fact(s) that meet or fail "
+    "them, citing the supporting page with the real filename from context metadata, "
+    "e.g. [2026-NFL-Rulebook-Text.pdf p. 33]; if Insufficient evidence, name the "
+    "missing decisive fact. Player ID is secondary: use team + role + number when "
+    "readable; otherwise use a simple descriptor and never guess or stall on names. No "
+    "timestamps or filler."
 )
 
 

@@ -1,49 +1,47 @@
-from pathlib import Path
-
 from agno.agent import Agent
 from agno.models.message import Message
 from agno.models.openai import OpenAIChat
 
 from rule_proof.agents.models import ClipFacts
-from rule_proof.services.video_processor import image_data_url
+from rule_proof.services.video_processor import SelectedFrame, image_data_url
 
 CLIP_OBSERVER_PROMPT = (
     "Describe exactly what visibly happens in the scene, in chronological order and one "
-    "paragraph: each participant's actions and movement, and any physical contact—who "
-    "makes contact with whom, which body parts are involved, and how it happens "
-    "relative to the play. Identify participants consistently across frames, and note "
-    "camera angle, occlusion, or frame limits when they affect what can be seen. Report "
-    "visible contact directly even if it is brief, incidental, or partially obscured; "
-    "never omit it or describe it as non-contact. Do not infer actions or contact "
-    "between frames that are not visible. Never say there is no contact unless the "
-    "relevant body parts are visibly separated; if contact status is unclear, say it is "
-    "unclear rather than saying it did not happen. Report only visible facts; no rules "
-    "or penalties."
+    "paragraph. Explain the full action: who does what, how each participant moves, "
+    "where any ball or object goes, and how the play unfolds and ends. Identify "
+    "participants consistently across frames. Frames are sampled at irregular "
+    "intervals; do not assume adjacent frames are consecutive, and use the timestamp "
+    "labels to understand elapsed time. Note camera angle or occlusion when they affect "
+    "what can be seen. If participants interact or make physical contact, state who "
+    "contacts whom, which body parts are involved, what each is doing with their hands, "
+    "arms, and head, whether they are playing the ball or object, and whether contact "
+    "occurs before, as, or after the ball or object arrives; describe the result on "
+    "their movement. Describe visible contact directly, but do not infer actions or "
+    "contact between frames that are not visible and do not decide legality or "
+    "incidental contact. If a decisive detail is unclear, say which detail is unclear "
+    "rather than guessing. Report only visible facts; no rules or penalties."
 )
 CLIP_OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
 
 
-def build_clip_observer_message(frames: list[Path], *, fps: float) -> Message:
+def build_clip_observer_message(frames: list[SelectedFrame]) -> Message:
     """Build a user message with timestamped frame images.
 
     Args:
-        frames: Frame image paths in chronological order.
-        fps: Extraction rate used to compute timestamps.
+        frames: Selected frames in chronological order.
 
     Returns:
         Agno user message containing timestamp labels and image parts.
 
     Raises:
-        ValueError: If no frames are provided or fps is invalid.
+        ValueError: If no frames are provided.
     """
     if not frames:
         raise ValueError("No frames supplied")
-    if fps <= 0:
-        raise ValueError("fps must be positive")
     content: list[dict[str, object]] = []
-    for index, frame_path in enumerate(frames):
-        content.append({"type": "text", "text": f"[{index / fps:.1f}s]"})
-        content.append({"type": "image_url", "image_url": {"url": image_data_url(frame_path)}})
+    for frame in frames:
+        content.append({"type": "text", "text": f"[{frame.timestamp:.1f}s]"})
+        content.append({"type": "image_url", "image_url": {"url": image_data_url(frame.path)}})
     content.append({"type": "text", "text": CLIP_OBSERVER_QUESTION})
     return Message(role="user", content=content)
 

@@ -12,8 +12,9 @@ uv sync
 ```
 
 The first `ingest` / `query` run downloads the local embedding and reranker
-models from Hugging Face; after that retrieval stays local. Clip review also
-requires `ffmpeg`.
+models from Hugging Face; after that retrieval stays local. Clip review uses
+OpenCV + Ultralytics YOLO; place the YOLO detection weights at
+`data/models/yolo26s.pt` or set `VIDEO_MODEL`.
 
 ## The idea
 
@@ -133,9 +134,14 @@ RETRIEVAL_NEIGHBOR_HITS=2
 RETRIEVAL_EMBEDDING_MODEL=microsoft/harrier-oss-v1-0.6b
 RETRIEVAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
 
-VIDEO_FPS=5
-VIDEO_MAX_HEIGHT=720
-VIDEO_MAX_SECONDS=15
+VIDEO_MAX_SECONDS=30
+VIDEO_MODEL=data/models/yolo26s.pt
+VIDEO_DEVICE=auto
+VIDEO_ANALYSIS_FPS=30
+VIDEO_CONFIDENCE=0.25
+VIDEO_MAX_MAJOR_FRAMES=20
+VIDEO_MIN_MAJOR_GAP=0.2
+VIDEO_MAJOR_COVERAGE_SECONDS=1.0
 INGEST_CHUNK_SIZE=512
 EVAL_PATH=evals/nfl_rulebook.yaml
 EVAL_BOOTSTRAP_RESAMPLES=1000
@@ -149,9 +155,10 @@ EVAL_BOOTSTRAP_SEED=0
   and 3; both fall back to `LLM_MODEL` when unset.
 - Sampling defaults and low reasoning effort live in `LLMSettings`.
 - CLI flags override the corresponding settings values for that command.
-- Services (`ChatModelService`, `RetrievalService`, `ClipReviewService`)
-  receive settings at construction; agent builders receive only an already-built
-  Agno model.
+- `ClipReviewService` uses settings for LLM, retrieval, and video preprocessing;
+  other services (`ChatModelService`, `RetrievalService`) receive their settings
+  group at construction; agent builders receive only an already-built Agno model.
+- `VIDEO_DEVICE=auto` chooses CUDA when available, then MPS, then CPU.
 - Retrieval itself stays local.
 
 ### Run
@@ -160,16 +167,16 @@ EVAL_BOOTSTRAP_SEED=0
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
 ```
 
-Frames are extracted with `ffmpeg` at 5 FPS, max 720p and 15s, and sent as
-timestamp-labeled images. Pass `--frames-dir data/frames/clip1` to keep the
-extracted frames for inspection; `data/` is gitignored. The verdict prompt tells
+Frames are selected with OpenCV + YOLO tracking from clips up to 30s and sent
+as timestamp-labeled images. Pass `--frames-dir data/frames/clip1` to keep the
+selected frames for inspection; `data/` is gitignored. The verdict prompt tells
 the model to:
 - use only the clip facts and retrieved rulebook context,
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
 
 An Agno workflow runs three agents plus a local retrieval step:
-1. **Observer** watches 5 FPS timestamp-labeled frames and extracts visible facts
+1. **Observer** watches timestamp-labeled major frames and extracts visible facts
    (no question or rulebook).
 2. **Query planner** turns those facts plus the question into 1–3 targeted rulebook
    queries.
@@ -295,7 +302,7 @@ stays about retrieval ordering.
 | `src/rule_proof/agents/` | Agno agents: clip observer, rule-query planner, verdict |
 | `src/rule_proof/workflows/clip_review.py` | Agno workflow: observe → plan queries → retrieve → verdict |
 | `src/rule_proof/retrieval/context.py` | Format retrieved chunks with source/page labels |
-| `src/rule_proof/services/video_processor.py` | `ffmpeg` frame extraction + image data URLs |
+| `src/rule_proof/services/video_processor.py` | OpenCV + YOLO major-frame selection + image data URLs |
 | `src/rule_proof/settings.py` | Pydantic settings groups for LLM, retrieval, video, ingest, and eval |
 | `src/rule_proof/services/llm.py` | `ChatModelService`: cached Agno chat models from settings |
 | `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |

@@ -12,8 +12,8 @@ CLIP_QUERY_PLANNER_PROMPT = (
     "as pass interference, illegal contact, holding, unnecessary roughness, helmet "
     "contact, or defenseless receiver), plus relevant legal/incidental-contact "
     "exceptions. Do not assume the foul named in the question applies. Do not decide "
-    "a verdict, cite pages, or invent facts. Return JSON with a queries list.\n\n"
-    "USER QUESTION:\n{question}"
+    "a verdict, cite pages, or invent facts. Return JSON with a queries list. Use "
+    "the question provided in the additional context."
 )
 
 

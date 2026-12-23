@@ -81,16 +81,26 @@ class VideoSettings(_EnvSettings):
     """Video frame extraction configuration.
 
     Attributes:
-        fps: Frames per second to extract.
-        max_height: Maximum output frame height in pixels.
-        max_seconds: Maximum clip duration to extract.
+        max_seconds: Maximum clip duration to process.
+        model: YOLO detection model path or name.
+        device: Inference device, or ``"auto"`` to detect CUDA/MPS/CPU.
+        analysis_fps: Target analysis FPS cap; lower-FPS sources use native FPS.
+        confidence: Minimum detection confidence.
+        max_major_frames: Maximum number of selected major frames.
+        min_major_gap: Minimum seconds between selected major frames.
+        major_coverage_seconds: Maximum gap between baseline major frames.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
 
-    fps: float = Field(default=5.0, gt=0)
-    max_height: int = Field(default=720, gt=0)
-    max_seconds: float = Field(default=15.0, gt=0)
+    max_seconds: float = Field(default=30.0, gt=0)
+    model: str = "data/models/yolo26s.pt"
+    device: str = "auto"
+    analysis_fps: float = Field(default=30.0, gt=0)
+    confidence: float = Field(default=0.25, gt=0, le=1)
+    max_major_frames: int = Field(default=20, gt=0)
+    min_major_gap: float = Field(default=0.2, ge=0)
+    major_coverage_seconds: float = Field(default=1.0, gt=0)
 
 
 class IngestSettings(_EnvSettings):
