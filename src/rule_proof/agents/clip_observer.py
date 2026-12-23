@@ -17,9 +17,10 @@ CLIP_OBSERVER_PROMPT = (
     "arms, and head, whether they are playing the ball or object, and whether contact "
     "occurs before, as, or after the ball or object arrives; describe the result on "
     "their movement. Describe visible contact directly, but do not infer actions or "
-    "contact between frames that are not visible and do not decide legality or "
-    "incidental contact. If a decisive detail is unclear, say which detail is unclear "
-    "rather than guessing. Report only visible facts; no rules or penalties."
+    "contact between frames that are not visible. If a decisive detail is unclear, say "
+    "which detail is unclear rather than guessing. Report only visible actions and "
+    "physical facts. Do not mention rules, penalties, flags, officiating, legality, or "
+    "whether you are judging them."
 )
 CLIP_OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
 

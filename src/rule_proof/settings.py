@@ -98,7 +98,7 @@ class VideoSettings(_EnvSettings):
     device: str = "auto"
     analysis_fps: float = Field(default=30.0, gt=0)
     confidence: float = Field(default=0.25, gt=0, le=1)
-    max_major_frames: int = Field(default=30, gt=0)
+    max_major_frames: int = Field(default=20, gt=0)
     min_major_gap: float = Field(default=0.2, ge=0)
     major_coverage_seconds: float = Field(default=1.0, gt=0)
 

@@ -8,9 +8,10 @@ from rule_proof.retrieval.query import SearchHit
 CLIP_VERDICT_PROMPT = (
     "Use only CLIP FACTS and RULEBOOK CONTEXT; do not invent facts or use outside "
     "knowledge of teams, players, games, or historical plays. Decide whether the action "
-    "should be a penalty using the rule elements and the USER QUESTION. Do not assume "
-    "the foul named in the question applies. Contact alone is not a penalty; normal "
-    "hand-fighting, jockeying, or mutual contact is not a penalty. Use Penalty when the "
+    "violates the rules using the rule elements and the USER QUESTION. Do not assume "
+    "the violation suggested by the question applies. Physical contact alone is not a "
+    "violation; it must meet the rule's elements and any applicable exception. Use "
+    "Penalty when the "
     "facts clearly establish all required rule elements and no exception or permissible "
     "act applies. Use No penalty when the facts clearly negate a required element or "
     "clearly establish an exception or permissible act. Use Insufficient evidence when "
@@ -20,9 +21,10 @@ CLIP_VERDICT_PROMPT = (
     "the rule's required element(s) and the visible clip fact(s) that meet or fail "
     "them, citing the supporting page with the real filename from context metadata, "
     "e.g. [2026-NFL-Rulebook-Text.pdf p. 33]; if Insufficient evidence, name the "
-    "missing decisive fact. Player ID is secondary: use team + role + number when "
-    "readable; otherwise use a simple descriptor and never guess or stall on names. No "
-    "timestamps or filler."
+    "missing decisive fact. Refer to participants using the team, role, and number "
+    'given in CLIP FACTS whenever available (for example, "Saints receiver #11" or '
+    '"Rams defender #23"); otherwise use a clear descriptor and never guess or '
+    "invent names. No timestamps or filler."
 )
 
 
