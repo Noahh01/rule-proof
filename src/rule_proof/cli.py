@@ -13,11 +13,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from rule_proof import __version__
-from rule_proof.agents.rulebook_answer import answer_rulebook_question
 from rule_proof.eval import (
-    BOOTSTRAP_RESAMPLES,
-    DEFAULT_EVAL_LIMIT,
-    DEFAULT_EVAL_PATH,
     RELATED_GRADE,
     CaseResult,
     CaseScore,
@@ -27,24 +23,23 @@ from rule_proof.eval import (
     run_eval,
     summarize,
 )
-from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE
 from rule_proof.ingest.pipeline import ingest_pdf
-from rule_proof.retrieval.multi_query import NoRulebookResultsError
-from rule_proof.retrieval.query import (
-    DEFAULT_CANDIDATE_LIMIT,
-    DEFAULT_NEIGHBOR_HITS,
-    SearchHit,
-    query_chunks,
-)
-from rule_proof.services.storage import DEFAULT_DB_PATH
-from rule_proof.services.video_processor import (
-    DEFAULT_FRAME_FPS,
-    VideoProcessingError,
-    extract_frames,
-)
-from rule_proof.workflows import review_clip
+from rule_proof.retrieval.query import SearchHit
+from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
+from rule_proof.services.rulebook_answer import RulebookAnswerService
+from rule_proof.services.video_processor import VideoProcessingError, extract_frames
+from rule_proof.settings import Settings
+from rule_proof.workflows import ClipReviewService
 
 app = typer.Typer(add_completion=False)
+
+
+def _settings(**sections: dict[str, object]) -> Settings:
+    overrides = {
+        name: {key: value for key, value in values.items() if value is not None}
+        for name, values in sections.items()
+    }
+    return Settings(**{name: values for name, values in overrides.items() if values})
 
 
 @app.callback(invoke_without_command=True)
@@ -68,8 +63,8 @@ def cli(
 @app.command()
 def ingest(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
-    db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
-    chunk_size: Annotated[int, typer.Option(help="Maximum tokens per chunk.")] = DEFAULT_CHUNK_SIZE,
+    db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
+    chunk_size: Annotated[int | None, typer.Option(help="Maximum tokens per chunk.")] = None,
 ) -> None:
     """Ingest a PDF into the local LanceDB store.
 
@@ -78,8 +73,12 @@ def ingest(
         db: LanceDB directory.
         chunk_size: Maximum tokens per chunk.
     """
-    count = ingest_pdf(pdf, db_path=db, chunk_size=chunk_size)
-    typer.echo(f"Ingested {count} chunks into {db}")
+    config = _settings(
+        retrieval={"db_path": db},
+        ingest={"chunk_size": chunk_size},
+    )
+    count = ingest_pdf(pdf, config)
+    typer.echo(f"Ingested {count} chunks into {config.retrieval.db_path}")
 
 
 def _terminal_width() -> int:
@@ -237,22 +236,21 @@ def _render_eval_report(
     report: EvalReport,
     *,
     width: int,
-    dataset_path: Path,
-    limit: int,
-    candidate_limit: int,
+    settings: Settings,
 ) -> str:
     """Render the full retrieval eval report.
 
     Args:
         report: Evaluation report to render.
         width: Output width in columns.
-        dataset_path: Eval dataset path shown in the report.
-        limit: Ranked hit depth evaluated.
-        candidate_limit: Pre-rerank candidate pool size.
+        settings: Application settings with eval path and retrieval depths.
 
     Returns:
         Rendered plain-text eval report.
     """
+    dataset_path = settings.eval.path
+    limit = settings.retrieval.limit
+    candidate_limit = settings.retrieval.candidate_limit
     buffer = io.StringIO()
     console = Console(file=buffer, width=width, force_terminal=False, color_system=None)
     console.print(
@@ -310,11 +308,17 @@ def _render_eval_report(
         )
     console.print(per_query_table)
     ndcg_delta = rerank_summary.ndcg - hybrid_summary.ndcg
-    ci_low, ci_high = bootstrap_ndcg_delta_ci(report.rrf, report.rerank)
+    ci_low, ci_high = bootstrap_ndcg_delta_ci(
+        report.rrf,
+        report.rerank,
+        resamples=settings.eval.bootstrap_resamples,
+        seed=settings.eval.bootstrap_seed,
+    )
     console.print()
     console.print(
         f"[dim]nDCG delta (Rerank - Hybrid): {ndcg_delta:+.3f} · 95% bootstrap CI "
-        f"[{ci_low:+.3f}, {ci_high:+.3f}] ({BOOTSTRAP_RESAMPLES} resamples)[/dim]"
+        f"[{ci_low:+.3f}, {ci_high:+.3f}] "
+        f"({settings.eval.bootstrap_resamples} resamples)[/dim]"
     )
     return buffer.getvalue()
 
@@ -322,16 +326,16 @@ def _render_eval_report(
 @app.command()
 def query(
     text: Annotated[str, typer.Argument(help="Query text.")],
-    db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
-    limit: Annotated[int, typer.Option(help="Maximum number of results.")] = 5,
+    db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Maximum number of results.")] = None,
     candidates: Annotated[
-        int,
+        int | None,
         typer.Option(help="Number of hybrid-search candidates to rerank."),
-    ] = DEFAULT_CANDIDATE_LIMIT,
+    ] = None,
     neighbor_hits: Annotated[
-        int,
+        int | None,
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
-    ] = DEFAULT_NEIGHBOR_HITS,
+    ] = None,
 ) -> None:
     """Search the local LanceDB store for matching chunks.
 
@@ -342,13 +346,15 @@ def query(
         candidates: Number of hybrid-search candidates to rerank.
         neighbor_hits: Top-ranked hits to expand with adjacent chunks.
     """
-    hits = query_chunks(
-        text,
-        db_path=db,
-        limit=limit,
-        candidate_limit=candidates,
-        neighbor_hits=neighbor_hits,
+    config = _settings(
+        retrieval={
+            "db_path": db,
+            "limit": limit,
+            "candidate_limit": candidates,
+            "neighbor_hits": neighbor_hits,
+        }
     )
+    hits = RetrievalService(config.retrieval).query(text)
     if not hits:
         typer.echo("No results.")
         return
@@ -357,16 +363,16 @@ def query(
 
 @app.command("eval")
 def eval_dataset(
-    dataset: Annotated[Path, typer.Argument(help="YAML eval dataset.")] = DEFAULT_EVAL_PATH,
-    db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
+    dataset: Annotated[Path | None, typer.Argument(help="YAML eval dataset.")] = None,
+    db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
     limit: Annotated[
-        int,
+        int | None,
         typer.Option(help="Number of ranked hits to evaluate."),
-    ] = DEFAULT_EVAL_LIMIT,
+    ] = None,
     candidates: Annotated[
-        int,
+        int | None,
         typer.Option(help="Number of hybrid-search candidates."),
-    ] = DEFAULT_CANDIDATE_LIMIT,
+    ] = None,
 ) -> None:
     """Evaluate retrieval quality on a labeled query dataset.
 
@@ -376,17 +382,20 @@ def eval_dataset(
         limit: Number of ranked hits to evaluate.
         candidates: Number of hybrid-search candidates.
     """
-    if not dataset.exists():
-        typer.echo(f"Error: eval dataset not found: {dataset}", err=True)
-        raise typer.Exit(code=1)
     try:
-        cases = load_eval_cases(dataset)
-        report = run_eval(
-            cases,
-            db_path=db,
-            limit=limit,
-            candidate_limit=candidates,
+        config = _settings(
+            retrieval={
+                "db_path": db,
+                "limit": limit,
+                "candidate_limit": candidates,
+            },
+            eval={"path": dataset},
         )
+        if not config.eval.path.exists():
+            typer.echo(f"Error: eval dataset not found: {config.eval.path}", err=True)
+            raise typer.Exit(code=1)
+        cases = load_eval_cases(config.eval.path)
+        report = run_eval(cases, config)
     except (OSError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -394,9 +403,7 @@ def eval_dataset(
         _render_eval_report(
             report,
             width=_terminal_width(),
-            dataset_path=dataset,
-            limit=limit,
-            candidate_limit=candidates,
+            settings=config,
         ),
         nl=False,
     )
@@ -405,16 +412,16 @@ def eval_dataset(
 @app.command()
 def ask(
     text: Annotated[str, typer.Argument(help="Question to answer from the rulebook.")],
-    db: Annotated[Path, typer.Option(help="LanceDB directory.")] = DEFAULT_DB_PATH,
-    limit: Annotated[int, typer.Option(help="Maximum number of reranked results.")] = 5,
+    db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
+    limit: Annotated[int | None, typer.Option(help="Maximum number of reranked results.")] = None,
     candidates: Annotated[
-        int,
+        int | None,
         typer.Option(help="Number of hybrid-search candidates to rerank."),
-    ] = DEFAULT_CANDIDATE_LIMIT,
+    ] = None,
     neighbor_hits: Annotated[
-        int,
+        int | None,
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
-    ] = DEFAULT_NEIGHBOR_HITS,
+    ] = None,
     clip: Annotated[
         Path | None,
         typer.Option(help="Optional video clip to analyze with the question."),
@@ -431,30 +438,24 @@ def ask(
         clip: Optional video clip to analyze.
     """
     try:
+        config = _settings(
+            retrieval={
+                "db_path": db,
+                "limit": limit,
+                "candidate_limit": candidates,
+                "neighbor_hits": neighbor_hits,
+            }
+        )
         if clip is None:
-            hits = query_chunks(
-                text,
-                db_path=db,
-                limit=limit,
-                candidate_limit=candidates,
-                neighbor_hits=neighbor_hits,
-            )
+            hits = RetrievalService(config.retrieval).query(text)
             if not hits:
                 typer.echo("No results.")
                 raise typer.Exit(code=1)
-            output = answer_rulebook_question(text, hits)
+            output = RulebookAnswerService(config).answer(text, hits)
         else:
             with tempfile.TemporaryDirectory() as temp_dir:
-                frames = extract_frames(clip, Path(temp_dir), fps=DEFAULT_FRAME_FPS)
-                verdict = review_clip(
-                    text,
-                    frames,
-                    fps=DEFAULT_FRAME_FPS,
-                    db_path=db,
-                    limit=limit,
-                    candidate_limit=candidates,
-                    neighbor_hits=neighbor_hits,
-                )
+                frames = extract_frames(clip, Path(temp_dir), config.video)
+                verdict = ClipReviewService(config).review(text, frames)
             output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
     except NoRulebookResultsError as exc:
         typer.echo("No results.")

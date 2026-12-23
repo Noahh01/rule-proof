@@ -8,21 +8,13 @@ import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.retrieval.query import (
-    DEFAULT_CANDIDATE_LIMIT,
-    SearchHit,
-    rerank_hits,
-    search_chunks,
-)
+from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.reranker import Reranker
-from rule_proof.services.storage import DEFAULT_DB_PATH
+from rule_proof.retrieval.service import RetrievalService
+from rule_proof.settings import Settings
 
-DEFAULT_EVAL_PATH = Path("evals/nfl_rulebook.yaml")
-DEFAULT_EVAL_LIMIT = 5
 EXPECTED_GRADE = 2
 RELATED_GRADE = 1
-BOOTSTRAP_RESAMPLES = 1000
-BOOTSTRAP_SEED = 0
 
 
 class EvalCase(BaseModel):
@@ -295,8 +287,8 @@ def bootstrap_ndcg_delta_ci(
     rrf_results: list[CaseResult],
     rerank_results: list[CaseResult],
     *,
-    resamples: int = BOOTSTRAP_RESAMPLES,
-    seed: int = BOOTSTRAP_SEED,
+    resamples: int,
+    seed: int,
 ) -> tuple[float, float]:
     """Compute a paired bootstrap 95% interval for the rerank minus RRF nDCG delta.
 
@@ -332,20 +324,16 @@ def bootstrap_ndcg_delta_ci(
 
 def run_eval(
     cases: list[EvalCase],
-    db_path: Path = DEFAULT_DB_PATH,
-    limit: int = DEFAULT_EVAL_LIMIT,
-    candidate_limit: int = DEFAULT_CANDIDATE_LIMIT,
+    settings: Settings,
     *,
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
 ) -> EvalReport:
-    """Run retrieval evaluation for RRF and cross-encoder reranking in one pass.
+    """Run retrieval evaluation for hybrid retrieval and cross-encoder reranking in one pass.
 
     Args:
         cases: Evaluation cases to run.
-        db_path: Local LanceDB directory.
-        limit: Number of ranked hits to evaluate per case.
-        candidate_limit: Number of hybrid-search candidates to fetch.
+        settings: Application settings for retrieval depth and candidate pool.
         embedder: Optional preloaded embedder.
         reranker: Optional preloaded reranker.
 
@@ -355,20 +343,18 @@ def run_eval(
     Raises:
         ValueError: If cases are empty or limits are invalid.
     """
-    if limit <= 0:
-        raise ValueError("limit must be positive")
+    limit = settings.retrieval.limit
+    candidate_limit = settings.retrieval.candidate_limit
     if candidate_limit < limit:
         raise ValueError("candidate_limit must be at least limit")
     if not cases:
         raise ValueError("At least one eval case is required")
-    active_embedder = embedder or Embedder.load()
-    active_reranker = reranker or Reranker.load()
+    retrieval = RetrievalService(settings.retrieval, embedder=embedder, reranker=reranker)
     rrf_results: list[CaseResult] = []
     rerank_results: list[CaseResult] = []
     candidate_recalls: list[float] = []
     for case in cases:
-        vector = active_embedder.encode_query(case.query)
-        candidates = search_chunks(db_path, case.query, vector, limit=candidate_limit)
+        candidates = retrieval.search(case.query, limit=candidate_limit)
         covered = {
             page
             for page in case.expected_pages
@@ -377,11 +363,7 @@ def run_eval(
         candidate_recalls.append(len(covered) / len(case.expected_pages))
         rrf_hits = candidates[:limit]
         rrf_results.append(CaseResult(case, rrf_hits, score_hits(case, rrf_hits, limit)))
-        if candidates:
-            scores = active_reranker.score(case.query, [hit.text for hit in candidates])
-            reranked_hits = rerank_hits(candidates, scores, limit)
-        else:
-            reranked_hits = []
+        reranked_hits = retrieval.rerank(case.query, candidates, limit=limit)
         rerank_results.append(
             CaseResult(case, reranked_hits, score_hits(case, reranked_hits, limit))
         )

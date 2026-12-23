@@ -1,22 +1,18 @@
 from pathlib import Path
 
-from rule_proof.ingest.chunking import DEFAULT_CHUNK_SIZE, build_chunker, chunk_pages
+from rule_proof.ingest.chunking import build_chunker, chunk_pages
 from rule_proof.ingest.pdf import extract_pages
 from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.services.storage import DEFAULT_DB_PATH, ChunkRecord, write_chunks
+from rule_proof.services.storage import ChunkRecord, write_chunks
+from rule_proof.settings import Settings
 
 
-def ingest_pdf(
-    pdf_path: Path,
-    db_path: Path = DEFAULT_DB_PATH,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
-) -> int:
+def ingest_pdf(pdf_path: Path, settings: Settings) -> int:
     """Ingest a PDF into the local LanceDB chunks table and return the chunk count.
 
     Args:
         pdf_path: Path to the source PDF.
-        db_path: Local LanceDB directory.
-        chunk_size: Maximum number of tokens per chunk.
+        settings: Application settings for embedding, chunking, and storage.
 
     Returns:
         Number of chunks written.
@@ -25,8 +21,11 @@ def ingest_pdf(
         ValueError: If no text can be extracted from the PDF.
     """
     pages = extract_pages(pdf_path)
-    embedder = Embedder.load()
-    chunker = build_chunker(embedder.model.tokenizer, chunk_size=chunk_size)
+    embedder = Embedder.load(settings.retrieval.embedding_model)
+    chunker = build_chunker(
+        embedder.model.tokenizer,
+        chunk_size=settings.ingest.chunk_size,
+    )
     chunks = chunk_pages(pages, chunker)
     if not chunks:
         raise ValueError(f"No text extracted from {pdf_path}")
@@ -46,5 +45,5 @@ def ingest_pdf(
         )
         for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
     ]
-    write_chunks(db_path, records)
+    write_chunks(settings.retrieval.db_path, records)
     return len(records)

@@ -3,15 +3,12 @@ from types import SimpleNamespace
 import pytest
 from pydantic import SecretStr
 
-from rule_proof.agents.rulebook_answer import (
-    RulebookAnswerModelConfig,
-    answer_rulebook_question,
-    build_rulebook_answer_agent,
-)
-from rule_proof.agents.runtime import build_chat_model
+from rule_proof.agents.rulebook_answer import build_rulebook_answer_agent
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.query import SearchHit
-from rule_proof.settings import DEFAULT_LLM_BASE_URL, Settings
+from rule_proof.services.llm import ChatModelService
+from rule_proof.services.rulebook_answer import RulebookAnswerService
+from rule_proof.settings import DEFAULT_LLM_BASE_URL, LLMSettings, Settings
 
 
 def _hit(
@@ -41,12 +38,12 @@ def test_format_context_includes_source_pages_and_chunk_id() -> None:
 
 
 def test_build_rulebook_answer_agent_configures_agno_agent() -> None:
-    settings = Settings(
+    settings = LLMSettings(
         _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="test/model",
+        api_key=SecretStr("key"),
+        model="test/model",
     )
-    model = build_chat_model(RulebookAnswerModelConfig(model="test/model"), settings)
+    model = ChatModelService(settings).build("test/model")
 
     agent = build_rulebook_answer_agent(model)
 
@@ -54,7 +51,7 @@ def test_build_rulebook_answer_agent_configures_agno_agent() -> None:
     assert agent.model is model
 
 
-def test_answer_rulebook_question_runs_agno_agent_with_context(
+def test_rulebook_answer_service_runs_agno_agent_with_context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
@@ -65,19 +62,17 @@ def test_answer_rulebook_question_runs_agno_agent_with_context(
 
     monkeypatch.setattr("agno.agent.Agent.run", fake_run)
     settings = Settings(
-        _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="test/model",
+        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="test/model")
     )
 
-    answer = answer_rulebook_question("What is a facemask foul?", [_hit()], settings=settings)
+    answer = RulebookAnswerService(settings).answer("What is a facemask foul?", [_hit()])
 
     assert answer == "A facemask foul is ... [doc.pdf p. 4]"
     assert "[doc.pdf pp. 4-5 | chunk-1]" in calls[0]
     assert "Question: What is a facemask foul?" in calls[0]
 
 
-def test_answer_rulebook_question_reuses_agent_and_client(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rulebook_answer_service_reuses_agent_and_client(monkeypatch: pytest.MonkeyPatch) -> None:
     model_ids: list[int] = []
 
     def fake_run(self: object, *, input: str, **kwargs: object) -> SimpleNamespace:
@@ -86,41 +81,46 @@ def test_answer_rulebook_question_reuses_agent_and_client(monkeypatch: pytest.Mo
 
     monkeypatch.setattr("agno.agent.Agent.run", fake_run)
     settings = Settings(
-        _env_file=None,
-        llm_api_key=SecretStr("qa-cache-key"),
-        llm_model="test/qa-cache-model",
-        llm_base_url="https://example.test/v1",
+        llm=LLMSettings(
+            _env_file=None,
+            api_key=SecretStr("qa-cache-key"),
+            model="test/qa-cache-model",
+            base_url="https://example.test/v1",
+        )
     )
+    service = RulebookAnswerService(settings)
 
-    answer_rulebook_question("first?", [_hit()], settings=settings)
-    answer_rulebook_question("second?", [_hit()], settings=settings)
+    service.answer("first?", [_hit()])
+    service.answer("second?", [_hit()])
 
     assert model_ids[0] == model_ids[1]
 
 
-def test_answer_rulebook_question_requires_context() -> None:
+def test_rulebook_answer_service_requires_context() -> None:
+    settings = Settings(
+        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="test/model")
+    )
+
     with pytest.raises(ValueError, match="No context chunks"):
-        answer_rulebook_question("question", [])
+        RulebookAnswerService(settings).answer("question", [])
 
 
-def test_answer_rulebook_question_rejects_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rulebook_answer_service_rejects_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "agno.agent.Agent.run",
         lambda self, *, input, **kwargs: SimpleNamespace(content=" "),
     )
     settings = Settings(
-        _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="test/model",
+        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="test/model")
     )
 
     with pytest.raises(RuntimeError, match="empty response"):
-        answer_rulebook_question("question", [_hit()], settings=settings)
+        RulebookAnswerService(settings).answer("question", [_hit()])
 
 
 def test_settings_defaults_to_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_BASE_URL", raising=False)
 
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None, llm=LLMSettings(_env_file=None))
 
-    assert settings.llm_base_url == DEFAULT_LLM_BASE_URL
+    assert settings.llm.base_url == DEFAULT_LLM_BASE_URL

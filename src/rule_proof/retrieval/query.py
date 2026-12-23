@@ -1,21 +1,10 @@
 from dataclasses import dataclass, replace
-from functools import lru_cache
-from pathlib import Path
 
 import lancedb
 from lancedb.rerankers import RRFReranker
+from lancedb.table import Table
 
-from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.retrieval.reranker import Reranker
-from rule_proof.services.storage import DEFAULT_DB_PATH, TABLE_NAME
-
-DEFAULT_CANDIDATE_LIMIT = 20
-DEFAULT_NEIGHBOR_HITS = 2
-
-
-@lru_cache(maxsize=8)
-def _connect_db(db_path: Path) -> lancedb.DBConnection:
-    return lancedb.connect(db_path)
+from rule_proof.services.storage import TABLE_NAME
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,16 +34,23 @@ class SearchHit:
     is_neighbor: bool = False
 
 
+def _table(db: lancedb.DBConnection) -> Table:
+    if TABLE_NAME not in db.list_tables().tables:
+        raise ValueError(f"No {TABLE_NAME!r} table in database; run ingest first.")
+    return db.open_table(TABLE_NAME)
+
+
 def search_chunks(
-    db_path: Path,
+    db: lancedb.DBConnection,
     text: str,
     vector: list[float],
-    limit: int = 5,
+    *,
+    limit: int,
 ) -> list[SearchHit]:
     """Run LanceDB hybrid keyword and vector search over the chunks table.
 
     Args:
-        db_path: Local LanceDB directory.
+        db: Open LanceDB connection.
         text: Keyword query text for full-text search.
         vector: Query embedding vector for vector search.
         limit: Maximum number of hits to return.
@@ -65,10 +61,7 @@ def search_chunks(
     Raises:
         ValueError: If the chunks table has not been ingested yet.
     """
-    db = _connect_db(db_path)
-    if TABLE_NAME not in db.list_tables().tables:
-        raise ValueError(f"No {TABLE_NAME!r} table in {db_path}; run ingest first.")
-    table = db.open_table(TABLE_NAME)
+    table = _table(db)
     rows = (
         table.search(query_type="hybrid")
         .vector(vector)
@@ -134,15 +127,16 @@ def _sql_literal(value: str) -> str:
 
 
 def expand_neighbors(
-    db_path: Path,
+    db: lancedb.DBConnection,
     hits: list[SearchHit],
-    limit: int = DEFAULT_NEIGHBOR_HITS,
+    *,
+    limit: int,
     window: int = 1,
 ) -> list[SearchHit]:
     """Add adjacent chunks around the top-ranked hits from the same document.
 
     Args:
-        db_path: Local LanceDB directory.
+        db: Open LanceDB connection.
         hits: Ranked hits to expand.
         limit: Number of top-ranked hits to expand.
         window: Number of chunks before and after each expanded hit.
@@ -160,10 +154,7 @@ def expand_neighbors(
         raise ValueError("window must be non-negative")
     if limit <= 0 or window == 0:
         return hits
-    db = _connect_db(db_path)
-    if TABLE_NAME not in db.list_tables().tables:
-        raise ValueError(f"No {TABLE_NAME!r} table in {db_path}; run ingest first.")
-    table = db.open_table(TABLE_NAME)
+    table = _table(db)
     conditions = []
     for hit in hits[:limit]:
         start = max(0, hit.chunk_index - window)
@@ -207,38 +198,3 @@ def expand_neighbors(
         expanded.values(),
         key=lambda hit: (hit.source_file, hit.doc_id, hit.chunk_index),
     )
-
-
-def query_chunks(
-    question: str,
-    db_path: Path = DEFAULT_DB_PATH,
-    limit: int = 5,
-    candidate_limit: int = DEFAULT_CANDIDATE_LIMIT,
-    neighbor_hits: int = DEFAULT_NEIGHBOR_HITS,
-) -> list[SearchHit]:
-    """Retrieve candidates, rerank them, and expand top hits with neighbors.
-
-    Args:
-        question: Natural-language query text.
-        db_path: Local LanceDB directory.
-        limit: Maximum number of reranked hits to return.
-        candidate_limit: Number of hybrid-search candidates to rerank.
-        neighbor_hits: Number of top-ranked hits to expand with adjacent chunks.
-
-    Returns:
-        Ranked hits plus neighbor chunks in document order.
-    """
-    embedder = Embedder.load()
-    vector = embedder.encode_query(question)
-    candidates = search_chunks(
-        db_path,
-        question,
-        vector,
-        limit=max(candidate_limit, limit),
-    )
-    if not candidates:
-        return []
-    reranker = Reranker.load()
-    scores = reranker.score(question, [hit.text for hit in candidates])
-    ranked = rerank_hits(candidates, scores, limit)
-    return expand_neighbors(db_path, ranked, limit=neighbor_hits)

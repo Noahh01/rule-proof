@@ -51,6 +51,22 @@ uv run rule-proof
   for CLI output.
 - Add tests under `tests/` for behavior changes; use pytest.
 
+## Architecture rules
+
+- All application config belongs in Pydantic settings groups in
+  `src/rule_proof/settings.py`; do not add per-agent config classes or duplicate
+  model/endpoint/sampling defaults in agent or service modules.
+- Services receive `Settings` (or a settings group) at construction and own the
+  wiring for models, retrieval, and agents.
+- Agent modules must not import or reconstruct `Settings`; agent builders take
+  already-built Agno models only.
+- Use Agno native agent steps (`Step(agent=...)`) whenever a workflow step is an
+  agent; use custom executors only for non-agent work. Do not wrap agents in
+  custom executor functions.
+- Let Agno handle agent execution, structured output schemas, and prompt/context
+  plumbing. Keep only necessary input formatting and output validation at
+  service boundaries.
+
 ## Repo guardrails
 
 - Never commit `*.pdf`, video clips, local data (`/data/`), `.env`, secrets, or

@@ -4,12 +4,10 @@ from typing import Self
 
 from sentence_transformers import CrossEncoder
 
-MODEL_ID = "BAAI/bge-reranker-v2-m3"
 
-
-@lru_cache(maxsize=1)
-def _load_model() -> CrossEncoder:
-    return CrossEncoder(MODEL_ID, model_kwargs={"dtype": "auto"})
+@lru_cache(maxsize=4)
+def _load_model(model_id: str) -> CrossEncoder:
+    return CrossEncoder(model_id, model_kwargs={"dtype": "auto"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,13 +21,16 @@ class Reranker:
     model: CrossEncoder
 
     @classmethod
-    def load(cls) -> Self:
+    def load(cls, model_id: str) -> Self:
         """Load the reranker model onto the best available device.
+
+        Args:
+            model_id: Hugging Face cross-encoder model ID.
 
         Returns:
             A ready-to-use reranker.
         """
-        return cls(_load_model())
+        return cls(_load_model(model_id))
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         """Score each text for relevance to the query.

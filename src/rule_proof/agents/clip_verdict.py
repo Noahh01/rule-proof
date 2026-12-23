@@ -1,20 +1,9 @@
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
-from pydantic import Field
 
-from rule_proof.agents.models import AgentModelConfig, ClipVerdict
+from rule_proof.agents.models import ClipVerdict
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.query import SearchHit
-
-
-class VerdictModelConfig(AgentModelConfig):
-    """Model configuration for the clip verdict agent."""
-
-    temperature: float = 0.6
-    extra_body: dict[str, str | float | int] = Field(
-        default_factory=lambda: {"reasoning_effort": "low"}
-    )
-
 
 CLIP_VERDICT_PROMPT = (
     "Use CLIP FACTS as the observed action; do not invent additional facts. Decide "
@@ -50,36 +39,24 @@ def build_clip_verdict_agent(model: OpenAIChat) -> Agent:
     )
 
 
-def run_clip_verdict(
-    agent: Agent,
-    facts: str,
-    question: str,
-    hits: list[SearchHit],
-) -> ClipVerdict:
-    """Run the verdict agent from clip facts, retrieved rules, and the question.
+def build_clip_verdict_prompt(facts: str, question: str, hits: list[SearchHit]) -> str:
+    """Build the verdict agent prompt from clip facts, question, and rule hits.
 
     Args:
-        agent: Agno verdict agent.
         facts: Observed clip facts.
         question: User's question about the clip.
         hits: Retrieved rulebook chunks.
 
     Returns:
-        Structured penalty verdict and supporting reason.
+        Prompt containing the clip facts, retrieved rulebook context, and question.
 
     Raises:
         ValueError: If no rulebook context chunks are provided.
-        RuntimeError: If the agent returns invalid output.
     """
     if not hits:
         raise ValueError("No context chunks supplied")
-    user_prompt = (
+    return (
         f"CLIP FACTS:\n{facts}\n\n"
         f"RULEBOOK CONTEXT:\n\n{format_context(hits)}\n\n"
         f"USER QUESTION:\n{question}"
     )
-    response = agent.run(input=user_prompt)
-    verdict = response.content
-    if not isinstance(verdict, ClipVerdict):
-        raise RuntimeError("LLM returned invalid clip verdict")
-    return verdict

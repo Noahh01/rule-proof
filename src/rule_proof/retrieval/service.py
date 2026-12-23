@@ -1,0 +1,139 @@
+import lancedb
+
+from rule_proof.retrieval.embeddings import Embedder
+from rule_proof.retrieval.multi_query import merge_query_hits
+from rule_proof.retrieval.query import SearchHit, expand_neighbors, rerank_hits, search_chunks
+from rule_proof.retrieval.reranker import Reranker
+from rule_proof.settings import RetrievalSettings
+
+
+class NoRulebookResultsError(RuntimeError):
+    """Raised when planned rulebook queries return no chunks."""
+
+
+class RetrievalService:
+    """Settings-configured rulebook retrieval over a local LanceDB store."""
+
+    def __init__(
+        self,
+        settings: RetrievalSettings,
+        *,
+        embedder: Embedder | None = None,
+        reranker: Reranker | None = None,
+    ) -> None:
+        """Initialize the retrieval service.
+
+        Args:
+            settings: Retrieval and store configuration.
+            embedder: Optional preloaded embedder.
+            reranker: Optional preloaded reranker.
+        """
+        self._settings = settings
+        self._embedder = embedder
+        self._reranker = reranker
+        self._db: lancedb.DBConnection | None = None
+
+    def _connection(self) -> lancedb.DBConnection:
+        if self._db is None:
+            self._db = lancedb.connect(self._settings.db_path)
+        return self._db
+
+    def _get_embedder(self) -> Embedder:
+        if self._embedder is None:
+            self._embedder = Embedder.load(self._settings.embedding_model)
+        return self._embedder
+
+    def _get_reranker(self) -> Reranker:
+        if self._reranker is None:
+            self._reranker = Reranker.load(self._settings.reranker_model)
+        return self._reranker
+
+    def search(self, question: str, *, limit: int) -> list[SearchHit]:
+        """Run hybrid keyword and vector search for a question.
+
+        Args:
+            question: Natural-language query text.
+            limit: Maximum number of fused candidates to return.
+
+        Returns:
+            Fused hits in descending relevance order.
+        """
+        vector = self._get_embedder().encode_query(question)
+        return search_chunks(self._connection(), question, vector, limit=limit)
+
+    def rerank(self, question: str, hits: list[SearchHit], *, limit: int) -> list[SearchHit]:
+        """Score and order candidate hits with the cross-encoder.
+
+        Args:
+            question: Natural-language query text.
+            hits: Candidate hits to rerank.
+            limit: Maximum number of hits to return.
+
+        Returns:
+            Top hits in descending reranker score order.
+        """
+        if not hits:
+            return []
+        scores = self._get_reranker().score(question, [hit.text for hit in hits])
+        return rerank_hits(hits, scores, limit=limit)
+
+    def _query(
+        self,
+        question: str,
+        *,
+        limit: int,
+        candidate_limit: int,
+        neighbor_hits: int,
+    ) -> list[SearchHit]:
+        candidates = self.search(question, limit=max(candidate_limit, limit))
+        if not candidates:
+            return []
+        ranked = self.rerank(question, candidates, limit=limit)
+        if neighbor_hits == 0:
+            return ranked
+        return expand_neighbors(self._connection(), ranked, limit=neighbor_hits)
+
+    def query(self, question: str) -> list[SearchHit]:
+        """Retrieve, rerank, and neighbor-expand chunks for one question.
+
+        Args:
+            question: Natural-language query text.
+
+        Returns:
+            Ranked hits plus neighbor chunks in document order.
+        """
+        return self._query(
+            question,
+            limit=self._settings.limit,
+            candidate_limit=self._settings.candidate_limit,
+            neighbor_hits=self._settings.neighbor_hits,
+        )
+
+    def retrieve(self, queries: list[str]) -> list[SearchHit]:
+        """Retrieve and merge chunks for several planned rulebook queries.
+
+        Args:
+            queries: Rulebook search queries to run.
+
+        Returns:
+            Merged and neighbor-expanded rulebook chunks.
+
+        Raises:
+            NoRulebookResultsError: If all queries return no chunks.
+        """
+        query_hits = [
+            self._query(
+                query,
+                limit=self._settings.limit,
+                candidate_limit=self._settings.candidate_limit,
+                neighbor_hits=0,
+            )
+            for query in queries
+        ]
+        merged = merge_query_hits(query_hits)
+        if not merged:
+            raise NoRulebookResultsError("No rulebook results found")
+        top_hits = merged[: self._settings.limit]
+        if self._settings.neighbor_hits == 0:
+            return top_hits
+        return expand_neighbors(self._connection(), top_hits, limit=self._settings.neighbor_hits)

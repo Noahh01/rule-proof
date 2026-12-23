@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field, model_validator
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 
 TABLE_NAME = "chunks"
-DEFAULT_DB_PATH = Path("data/lancedb")
 
 
 class ChunkRecord(BaseModel):

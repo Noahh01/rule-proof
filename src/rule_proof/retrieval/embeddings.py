@@ -4,13 +4,12 @@ from typing import Self
 
 from sentence_transformers import SentenceTransformer
 
-MODEL_ID = "microsoft/harrier-oss-v1-0.6b"
 VECTOR_DIM = 1024
 
 
-@lru_cache(maxsize=1)
-def _load_model() -> SentenceTransformer:
-    return SentenceTransformer(MODEL_ID, model_kwargs={"dtype": "auto"})
+@lru_cache(maxsize=4)
+def _load_model(model_id: str) -> SentenceTransformer:
+    return SentenceTransformer(model_id, model_kwargs={"dtype": "auto"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,13 +23,16 @@ class Embedder:
     model: SentenceTransformer
 
     @classmethod
-    def load(cls) -> Self:
+    def load(cls, model_id: str) -> Self:
         """Load the embedding model onto the best available device.
+
+        Args:
+            model_id: Hugging Face sentence-transformer model ID.
 
         Returns:
             A ready-to-use embedder.
         """
-        return cls(_load_model())
+        return cls(_load_model(model_id))
 
     def encode(self, texts: list[str]) -> list[list[float]]:
         """Encode texts into normalized 1024-dimensional vectors.

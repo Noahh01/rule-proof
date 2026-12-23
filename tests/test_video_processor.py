@@ -4,6 +4,11 @@ from types import SimpleNamespace
 import pytest
 
 from rule_proof.services.video_processor import VideoProcessingError, extract_frames, image_data_url
+from rule_proof.settings import VideoSettings
+
+
+def _video_settings(**overrides: object) -> VideoSettings:
+    return VideoSettings(_env_file=None, **overrides)  # type: ignore[arg-type]
 
 
 def test_extract_frames_builds_expected_ffmpeg_command(
@@ -34,7 +39,7 @@ def test_extract_frames_builds_expected_ffmpeg_command(
 
     monkeypatch.setattr("rule_proof.services.video_processor.subprocess.run", fake_run)
 
-    frames = extract_frames(source, output_dir, fps=5)
+    frames = extract_frames(source, output_dir, _video_settings())
 
     assert len(frames) == 2
     assert frames[0].name == "frame_000001.jpg"
@@ -65,7 +70,11 @@ def test_extract_frames_supports_custom_limits(
 
     monkeypatch.setattr("rule_proof.services.video_processor.subprocess.run", fake_run)
 
-    extract_frames(source, tmp_path / "frames", fps=4, max_height=480, max_seconds=10)
+    extract_frames(
+        source,
+        tmp_path / "frames",
+        _video_settings(fps=4, max_height=480, max_seconds=10),
+    )
 
     command = calls[0]
     assert command[command.index("-t") + 1] == "10"
@@ -74,15 +83,12 @@ def test_extract_frames_supports_custom_limits(
 
 def test_extract_frames_requires_existing_source(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="Video not found"):
-        extract_frames(tmp_path / "missing.mp4", tmp_path / "frames")
+        extract_frames(tmp_path / "missing.mp4", tmp_path / "frames", _video_settings())
 
 
-def test_extract_frames_rejects_invalid_fps(tmp_path: Path) -> None:
-    source = tmp_path / "clip.mp4"
-    source.write_bytes(b"video")
-
-    with pytest.raises(ValueError, match="fps must be positive"):
-        extract_frames(source, tmp_path / "frames", fps=0)
+def test_video_settings_rejects_invalid_fps() -> None:
+    with pytest.raises(ValueError, match="greater than 0"):
+        _video_settings(fps=0)
 
 
 def test_extract_frames_requires_ffmpeg(
@@ -94,7 +100,7 @@ def test_extract_frames_requires_ffmpeg(
     monkeypatch.setattr("rule_proof.services.video_processor.shutil.which", lambda name: None)
 
     with pytest.raises(VideoProcessingError, match="ffmpeg is not installed"):
-        extract_frames(source, tmp_path / "frames")
+        extract_frames(source, tmp_path / "frames", _video_settings())
 
 
 def test_extract_frames_reports_ffmpeg_failure(
@@ -119,7 +125,7 @@ def test_extract_frames_reports_ffmpeg_failure(
     monkeypatch.setattr("rule_proof.services.video_processor.subprocess.run", fake_run)
 
     with pytest.raises(VideoProcessingError, match="bad input"):
-        extract_frames(source, tmp_path / "frames")
+        extract_frames(source, tmp_path / "frames", _video_settings())
 
 
 def test_extract_frames_rejects_missing_frames(
@@ -144,7 +150,7 @@ def test_extract_frames_rejects_missing_frames(
     monkeypatch.setattr("rule_proof.services.video_processor.subprocess.run", fake_run)
 
     with pytest.raises(VideoProcessingError, match="produced no frames"):
-        extract_frames(source, tmp_path / "frames")
+        extract_frames(source, tmp_path / "frames", _video_settings())
 
 
 def test_image_data_url_encodes_jpg(tmp_path: Path) -> None:

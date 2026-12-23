@@ -1,3 +1,3 @@
-from rule_proof.workflows.clip_review import review_clip
+from rule_proof.workflows.clip_review import ClipReviewService
 
-__all__ = ["review_clip"]
+__all__ = ["ClipReviewService"]

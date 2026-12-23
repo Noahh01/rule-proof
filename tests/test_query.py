@@ -1,16 +1,18 @@
 from pathlib import Path
 
+import lancedb
 import pytest
 
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import (
     SearchHit,
-    _connect_db,
     expand_neighbors,
     rerank_hits,
     search_chunks,
 )
+from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.storage import ChunkRecord, write_chunks
+from rule_proof.settings import RetrievalSettings
 
 
 def _record(
@@ -33,8 +35,10 @@ def _record(
     )
 
 
-def test_connect_db_reuses_connection(tmp_path: Path) -> None:
-    assert _connect_db(tmp_path) is _connect_db(tmp_path)
+def test_retrieval_service_reuses_connection(tmp_path: Path) -> None:
+    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
+
+    assert service._connection() is service._connection()
 
 
 def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
@@ -48,7 +52,7 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
         ],
     )
 
-    hits = search_chunks(tmp_path, "hip-drop", vector_a, limit=2)
+    hits = search_chunks(lancedb.connect(tmp_path), "hip-drop", vector_a, limit=2)
 
     assert [hit.chunk_id for hit in hits] == ["a", "b"]
     assert hits[0].source_file == "doc.pdf"
@@ -58,7 +62,7 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
 
 def test_search_chunks_requires_ingested_table(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="run ingest"):
-        search_chunks(tmp_path, "query", [0.0] * VECTOR_DIM)
+        search_chunks(lancedb.connect(tmp_path), "query", [0.0] * VECTOR_DIM, limit=5)
 
 
 def _hit(
@@ -111,7 +115,7 @@ def test_expand_neighbors_adds_adjacent_chunks_for_top_hits_only(tmp_path: Path)
         _hit("doc-00003", 0.4, chunk_index=3),
     ]
 
-    expanded = expand_neighbors(tmp_path, hits, limit=1, window=1)
+    expanded = expand_neighbors(lancedb.connect(tmp_path), hits, limit=1, window=1)
 
     assert [hit.chunk_id for hit in expanded] == ["doc-00001", "doc-00002", "doc-00003"]
     assert expanded[0].is_neighbor
@@ -121,7 +125,7 @@ def test_expand_neighbors_adds_adjacent_chunks_for_top_hits_only(tmp_path: Path)
     assert not expanded[2].is_neighbor
 
 
-def test_expand_neighbors_disabled_returns_ranked_hits() -> None:
+def test_expand_neighbors_disabled_returns_ranked_hits(tmp_path: Path) -> None:
     hits = [_hit("doc-00002", 0.9, chunk_index=2)]
 
-    assert expand_neighbors(Path("missing"), hits, window=0) == hits
+    assert expand_neighbors(lancedb.connect(tmp_path), hits, limit=1, window=0) == hits

@@ -6,9 +6,17 @@ from typer.testing import CliRunner
 from rule_proof.agents.models import ClipVerdict
 from rule_proof.cli import _format_text, _render_eval_report, _render_results, app
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
-from rule_proof.retrieval.multi_query import NoRulebookResultsError
 from rule_proof.retrieval.query import SearchHit
+from rule_proof.retrieval.service import NoRulebookResultsError
 from rule_proof.services.video_processor import VideoProcessingError
+from rule_proof.settings import EvalSettings, RetrievalSettings, Settings, VideoSettings
+
+
+def _report_settings() -> Settings:
+    return Settings(
+        retrieval=RetrievalSettings(_env_file=None, limit=5, candidate_limit=20),
+        eval=EvalSettings(_env_file=None, path=Path("evals/nfl_rulebook.yaml")),
+    )
 
 
 def test_format_text_joins_pdf_lines_and_keeps_paragraphs() -> None:
@@ -115,9 +123,7 @@ def test_render_eval_report_shows_summary_and_winner() -> None:
     output = _render_eval_report(
         EvalReport(rrf=[rrf], rerank=[rerank], candidate_recall=1.0),
         width=120,
-        dataset_path=Path("evals/nfl_rulebook.yaml"),
-        limit=5,
-        candidate_limit=20,
+        settings=_report_settings(),
     )
 
     assert "Retrieval Eval" in output
@@ -154,9 +160,7 @@ def test_render_eval_report_shows_no_hits_and_tie() -> None:
             candidate_recall=0.0,
         ),
         width=120,
-        dataset_path=Path("evals/nfl_rulebook.yaml"),
-        limit=5,
-        candidate_limit=20,
+        settings=_report_settings(),
     )
 
     assert "candidate recall@20: 0.0%" in output
@@ -175,40 +179,31 @@ def test_ask_with_clip_retrieves_context_and_answers(
     frame.write_bytes(b"jpg")
     calls: dict[str, object] = {}
 
-    def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
-        calls["extract"] = (source, fps)
+    def fake_extract(
+        source: Path,
+        output_dir: Path,
+        settings: VideoSettings,
+    ) -> list[Path]:
+        calls["extract"] = (source, settings.fps)
         return [frame]
 
-    def fake_review(
-        question: str,
-        frames: list[Path],
-        *,
-        fps: float,
-        db_path: Path,
-        limit: int,
-        candidate_limit: int,
-        neighbor_hits: int,
-    ) -> ClipVerdict:
-        calls["review"] = (
-            question,
-            frames,
-            fps,
-            db_path,
-            limit,
-            candidate_limit,
-            neighbor_hits,
-        )
-        return ClipVerdict(
-            verdict="No penalty",
-            reason="No foul visible [doc.pdf p. 50].",
-        )
+    class FakeClipReviewService:
+        def __init__(self, settings: Settings) -> None:
+            calls["settings"] = settings
 
-    def fail_query_chunks(*args: object, **kwargs: object) -> list[SearchHit]:
-        raise AssertionError("clip path should retrieve inside review_clip")
+        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+            calls["review"] = (question, frames)
+            return ClipVerdict(
+                verdict="No penalty",
+                reason="No foul visible [doc.pdf p. 50].",
+            )
+
+    def fail_retrieval_service(*args: object, **kwargs: object) -> object:
+        raise AssertionError("clip path should retrieve inside ClipReviewService")
 
     monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)
-    monkeypatch.setattr("rule_proof.cli.review_clip", fake_review)
-    monkeypatch.setattr("rule_proof.cli.query_chunks", fail_query_chunks)
+    monkeypatch.setattr("rule_proof.cli.ClipReviewService", FakeClipReviewService)
+    monkeypatch.setattr("rule_proof.cli.RetrievalService", fail_retrieval_service)
 
     result = CliRunner().invoke(
         app,
@@ -233,25 +228,42 @@ def test_ask_with_clip_retrieves_context_and_answers(
     assert calls["extract"] == (clip, 5.0)
     review_call = calls["review"]
     assert isinstance(review_call, tuple)
-    assert review_call[0] == "Was there a foul?"
-    assert review_call[1] == [frame]
-    assert review_call[2] == 5.0
-    assert review_call[4:7] == (3, 10, 1)
+    assert review_call == ("Was there a foul?", [frame])
+    settings = calls["settings"]
+    assert isinstance(settings, Settings)
+    assert settings.retrieval.limit == 3
+    assert settings.retrieval.candidate_limit == 10
+    assert settings.retrieval.neighbor_hits == 1
 
 
 def test_ask_without_clip_uses_text_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hits = [_eval_hit("chunk-1", 50)]
-    monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: hits)
-    monkeypatch.setattr(
-        "rule_proof.cli.answer_rulebook_question",
-        lambda text, context: "text only",
-    )
 
-    def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
+    class FakeRetrievalService:
+        def __init__(self, settings: Settings) -> None:
+            pass
+
+        def query(self, text: str) -> list[SearchHit]:
+            return hits
+
+    class FakeRulebookAnswerService:
+        def __init__(self, settings: Settings) -> None:
+            pass
+
+        def answer(self, question: str, context: list[SearchHit]) -> str:
+            return "text only"
+
+    def fail_extract(
+        source: Path,
+        output_dir: Path,
+        settings: VideoSettings,
+    ) -> list[Path]:
         raise AssertionError("clip extraction should not run")
 
+    monkeypatch.setattr("rule_proof.cli.RetrievalService", FakeRetrievalService)
+    monkeypatch.setattr("rule_proof.cli.RulebookAnswerService", FakeRulebookAnswerService)
     monkeypatch.setattr("rule_proof.cli.extract_frames", fail_extract)
 
     result = CliRunner().invoke(app, ["ask", "What is a foul?"])
@@ -270,13 +282,17 @@ def test_ask_with_clip_reports_no_results(
     frame.write_bytes(b"jpg")
     monkeypatch.setattr(
         "rule_proof.cli.extract_frames",
-        lambda source, output_dir, *, fps: [frame],
+        lambda source, output_dir, settings: [frame],
     )
 
-    def fake_review(*args: object, **kwargs: object) -> ClipVerdict:
-        raise NoRulebookResultsError("No rulebook results found")
+    class FailingClipReviewService:
+        def __init__(self, settings: Settings) -> None:
+            pass
 
-    monkeypatch.setattr("rule_proof.cli.review_clip", fake_review)
+        def review(self, question: str, frames: list[Path]) -> ClipVerdict:
+            raise NoRulebookResultsError("No rulebook results found")
+
+    monkeypatch.setattr("rule_proof.cli.ClipReviewService", FailingClipReviewService)
 
     result = CliRunner().invoke(app, ["ask", "What happened?", "--clip", str(clip)])
 
@@ -291,7 +307,11 @@ def test_ask_with_clip_reports_processing_error(
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"source")
 
-    def fake_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
+    def fake_extract(
+        source: Path,
+        output_dir: Path,
+        settings: VideoSettings,
+    ) -> list[Path]:
         raise VideoProcessingError("ffmpeg failed")
 
     monkeypatch.setattr("rule_proof.cli.extract_frames", fake_extract)

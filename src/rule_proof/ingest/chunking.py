@@ -6,8 +6,6 @@ from transformers import PreTrainedTokenizerBase
 from rule_proof.ingest.pages import join_pages, page_range
 from rule_proof.ingest.pdf import PageText
 
-DEFAULT_CHUNK_SIZE = 512
-
 
 @dataclass(frozen=True, slots=True)
 class TextChunk:
@@ -26,7 +24,7 @@ class TextChunk:
 
 def build_chunker(
     tokenizer: PreTrainedTokenizerBase,
-    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_size: int,
 ) -> RecursiveChunker:
     """Build a token-budgeted recursive chunker using the embedding tokenizer.
 

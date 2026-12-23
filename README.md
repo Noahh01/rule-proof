@@ -116,7 +116,8 @@ Agno clip-review workflow instead.
 
 ### Configuration
 
-Create a `.env` file (gitignored) or export environment variables:
+Create a `.env` file (gitignored) or export environment variables. All config is
+loaded through Pydantic `Settings` (`src/rule_proof/settings.py`):
 
 ```bash
 LLM_API_KEY=sk-or-...
@@ -124,6 +125,25 @@ LLM_MODEL=openai/gpt-4o-mini
 LLM_BASE_URL=https://openrouter.ai/api/v1
 LLM_QUERY_MODEL=...    # optional: query planner override
 LLM_VERDICT_MODEL=...  # optional: verdict agent override
+LLM_TEMPERATURE=0.5
+LLM_QUERY_TEMPERATURE=0.6
+LLM_VERDICT_TEMPERATURE=0.6
+LLM_TOP_P=0.95
+
+RETRIEVAL_DB_PATH=data/lancedb
+RETRIEVAL_LIMIT=5
+RETRIEVAL_CANDIDATE_LIMIT=20
+RETRIEVAL_NEIGHBOR_HITS=2
+RETRIEVAL_EMBEDDING_MODEL=microsoft/harrier-oss-v1-0.6b
+RETRIEVAL_RERANKER_MODEL=BAAI/bge-reranker-v2-m3
+
+VIDEO_FPS=5
+VIDEO_MAX_HEIGHT=720
+VIDEO_MAX_SECONDS=15
+INGEST_CHUNK_SIZE=512
+EVAL_PATH=evals/nfl_rulebook.yaml
+EVAL_BOOTSTRAP_RESAMPLES=1000
+EVAL_BOOTSTRAP_SEED=0
 ```
 
 - `LLM_BASE_URL` defaults to OpenRouter.
@@ -131,6 +151,11 @@ LLM_VERDICT_MODEL=...  # optional: verdict agent override
   endpoint (local vLLM/Ollama/LM Studio, etc.) without changing code.
 - `LLM_QUERY_MODEL` and `LLM_VERDICT_MODEL` override the model for Agents 2
   and 3; both fall back to `LLM_MODEL` when unset.
+- Sampling defaults and low reasoning effort live in `LLMSettings`.
+- CLI flags override the corresponding settings values for that command.
+- Services (`ChatModelService`, `RetrievalService`, `RulebookAnswerService`,
+  `ClipReviewService`) receive settings at construction; agent builders receive
+  only an already-built Agno model.
 - Text-only `ask` sends the question and retrieved rulebook context; retrieval
   itself stays local.
 
@@ -273,14 +298,16 @@ stays about retrieval ordering.
 | `src/rule_proof/ingest/pipeline.py` | Ingestion orchestration |
 | `src/rule_proof/retrieval/embeddings.py` | Harrier wrapper: document and query encoding |
 | `src/rule_proof/services/storage.py` | LanceDB schema, write, FTS index creation |
-| `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion |
+| `src/rule_proof/retrieval/query.py` | Hybrid search, reranking, and neighbor expansion primitives |
+| `src/rule_proof/retrieval/service.py` | `RetrievalService`: settings-configured DB/embedder/reranker wiring |
 | `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
 | `src/rule_proof/retrieval/multi_query.py` | Multi-query retrieval merge (RRF) for planned queries |
 | `src/rule_proof/agents/` | Agno agents: rulebook Q&A, clip observer, rule-query planner, verdict |
 | `src/rule_proof/workflows/clip_review.py` | Agno workflow: observe → plan queries → retrieve → verdict |
 | `src/rule_proof/retrieval/context.py` | Format retrieved chunks with source/page labels |
 | `src/rule_proof/services/video_processor.py` | `ffmpeg` frame extraction + image data URLs |
-| `src/rule_proof/settings.py` | Environment/`.env` settings for the LLM endpoint |
+| `src/rule_proof/settings.py` | Pydantic settings groups for LLM, retrieval, video, ingest, and eval |
+| `src/rule_proof/services/llm.py` | `ChatModelService`: cached Agno chat models from settings |
 | `src/rule_proof/eval.py` | Retrieval eval loading, graded metrics, bootstrap CI, runner |
 | `evals/nfl_rulebook.yaml` | Labeled NFL rulebook queries + graded expected/related pages |
 

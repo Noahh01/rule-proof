@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from rule_proof.eval import (
-    DEFAULT_EVAL_PATH,
     CaseResult,
     CaseScore,
     EvalCase,
@@ -16,6 +15,7 @@ from rule_proof.eval import (
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.services.storage import ChunkRecord, write_chunks
+from rule_proof.settings import EvalSettings, RetrievalSettings, Settings
 
 
 def _hit(
@@ -158,7 +158,7 @@ def test_eval_case_rejects_nonpositive_pages() -> None:
 
 
 def test_default_eval_dataset_is_valid() -> None:
-    path = Path(__file__).resolve().parents[1] / DEFAULT_EVAL_PATH
+    path = Path(__file__).resolve().parents[1] / EvalSettings(_env_file=None).path
 
     cases = load_eval_cases(path)
 
@@ -321,15 +321,25 @@ def test_bootstrap_ndcg_delta_ci_is_deterministic_and_positive_for_consistent_ga
 
 def test_bootstrap_ndcg_delta_ci_rejects_misaligned_results() -> None:
     with pytest.raises(ValueError, match="aligned"):
-        bootstrap_ndcg_delta_ci([_result(0.0)], [_result(0.0), _result(0.0)])
+        bootstrap_ndcg_delta_ci(
+            [_result(0.0)],
+            [_result(0.0), _result(0.0)],
+            resamples=10,
+            seed=0,
+        )
 
 
 def test_run_eval_rejects_invalid_limits() -> None:
+    invalid = Settings(retrieval=RetrievalSettings(_env_file=None, limit=5, candidate_limit=4))
     with pytest.raises(ValueError, match="at least limit"):
-        run_eval([_case([1])], limit=5, candidate_limit=4)
+        run_eval([_case([1])], invalid)
 
+    settings = Settings(retrieval=RetrievalSettings(_env_file=None, limit=5, candidate_limit=20))
     with pytest.raises(ValueError, match="At least one"):
-        run_eval([])
+        run_eval([], settings)
+
+    with pytest.raises(ValueError, match="greater than 0"):
+        RetrievalSettings(_env_file=None, limit=0)
 
 
 def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
@@ -352,12 +362,18 @@ def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
             return [0.1 if "alpha" in text else 0.9 for text in texts]
 
     cases = [EvalCase(id="alpha", query="alpha", expected_pages=[1])]
+    settings = Settings(
+        retrieval=RetrievalSettings(
+            _env_file=None,
+            db_path=tmp_path,
+            limit=1,
+            candidate_limit=2,
+        )
+    )
 
     report = run_eval(
         cases,
-        db_path=tmp_path,
-        limit=1,
-        candidate_limit=2,
+        settings,
         embedder=_FakeEmbedder(),  # type: ignore[arg-type]
         reranker=_FakeReranker(),  # type: ignore[arg-type]
     )
@@ -369,8 +385,11 @@ def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
     assert report.candidate_recall == 1.0
 
 
-def test_run_eval_scores_cases_with_no_hits(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("rule_proof.eval.search_chunks", lambda *args, **kwargs: [])
+def test_run_eval_scores_cases_with_no_hits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("rule_proof.retrieval.service.search_chunks", lambda *args, **kwargs: [])
 
     class _FakeEmbedder:
         def encode_query(self, text: str) -> list[float]:
@@ -380,9 +399,10 @@ def test_run_eval_scores_cases_with_no_hits(monkeypatch: pytest.MonkeyPatch) -> 
         def score(self, query: str, texts: list[str]) -> list[float]:
             raise AssertionError("reranker should not run without candidates")
 
+    settings = Settings(retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path))
     report = run_eval(
         [_case([1])],
-        db_path=Path("unused"),
+        settings,
         embedder=_FakeEmbedder(),  # type: ignore[arg-type]
         reranker=_FakeReranker(),  # type: ignore[arg-type]
     )

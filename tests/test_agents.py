@@ -7,25 +7,16 @@ from pydantic import SecretStr, ValidationError
 
 from rule_proof.agents.clip_observer import (
     CLIP_OBSERVER_QUESTION,
-    ObserverModelConfig,
     build_clip_observer_message,
-    run_clip_observer,
 )
-from rule_proof.agents.clip_query_planner import (
-    QueryPlannerModelConfig,
-    run_clip_query_planner,
-)
-from rule_proof.agents.clip_verdict import VerdictModelConfig, run_clip_verdict
+from rule_proof.agents.clip_verdict import build_clip_verdict_prompt
 from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
-from rule_proof.agents.runtime import build_chat_model
-from rule_proof.retrieval.multi_query import (
-    NoRulebookResultsError,
-    merge_query_hits,
-    retrieve_rule_chunks,
-)
+from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
-from rule_proof.settings import Settings
-from rule_proof.workflows.clip_review import review_clip
+from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
+from rule_proof.services.llm import ChatModelService
+from rule_proof.settings import LLMSettings, RetrievalSettings, Settings, VideoSettings
+from rule_proof.workflows.clip_review import ClipReviewService
 
 
 def _hit(chunk_id: str = "chunk-1", page: int = 33, score: float = 0.5) -> SearchHit:
@@ -39,16 +30,6 @@ def _hit(chunk_id: str = "chunk-1", page: int = 33, score: float = 0.5) -> Searc
         text="rule text",
         relevance_score=score,
     )
-
-
-class _FakeAgent:
-    def __init__(self, content: object) -> None:
-        self.content = content
-        self.inputs: list[object] = []
-
-    def run(self, *, input: object, **kwargs: object) -> SimpleNamespace:
-        self.inputs.append(input)
-        return SimpleNamespace(content=self.content)
 
 
 def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> None:
@@ -72,23 +53,14 @@ def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> N
     assert content[-1] == {"type": "text", "text": CLIP_OBSERVER_QUESTION}
 
 
-def test_run_clip_observer_uses_agno_agent_and_parses_facts(tmp_path: Path) -> None:
-    frame = tmp_path / "frame_000001.jpg"
-    frame.write_bytes(b"jpg")
-    agent = _FakeAgent(ClipFacts(facts="Defender hits receiver before ball arrives."))
-
-    observed = run_clip_observer(agent, [frame], fps=5)  # type: ignore[arg-type]
-
-    assert observed.facts == "Defender hits receiver before ball arrives."
-    assert isinstance(agent.inputs[0], Message)
+def test_build_observer_message_rejects_empty_frames() -> None:
+    with pytest.raises(ValueError, match="No frames"):
+        build_clip_observer_message([], fps=5)
 
 
-def test_run_clip_observer_rejects_empty_facts(tmp_path: Path) -> None:
-    frame = tmp_path / "frame_000001.jpg"
-    frame.write_bytes(b"jpg")
-
-    with pytest.raises(RuntimeError, match="empty clip facts"):
-        run_clip_observer(_FakeAgent(ClipFacts(facts="  ")), [frame], fps=5)  # type: ignore[arg-type]
+def test_clip_facts_rejects_empty_facts() -> None:
+    with pytest.raises(ValidationError, match="must not be empty"):
+        ClipFacts(facts="  ")
 
 
 def test_clip_rule_queries_rejects_more_than_three_queries() -> None:
@@ -96,82 +68,48 @@ def test_clip_rule_queries_rejects_more_than_three_queries() -> None:
         ClipRuleQueries(queries=["one", "two", "three", "four"])
 
 
-def test_run_clip_query_planner_rejects_more_than_three_queries() -> None:
-    agent = _FakeAgent({"queries": ["one", "two", "three", "four"]})
-
-    with pytest.raises(RuntimeError, match="invalid rule queries"):
-        run_clip_query_planner(
-            agent,  # type: ignore[arg-type]
-            "Defender hits receiver before ball arrives.",
-            "Is this a penalty?",
-        )
-
-
-def test_run_clip_query_planner_returns_cleaned_queries() -> None:
-    agent = _FakeAgent(
-        ClipRuleQueries(
-            queries=[
-                " defensive pass interference ",
-                "helmet contact defenseless receiver",
-                "defensive pass interference",
-            ]
-        )
+def test_clip_rule_queries_normalizes_and_deduplicates_queries() -> None:
+    plan = ClipRuleQueries(
+        queries=[
+            " defensive pass interference ",
+            "helmet contact defenseless receiver",
+            "defensive pass interference",
+        ]
     )
 
-    queries = run_clip_query_planner(
-        agent,  # type: ignore[arg-type]
-        "Defender hits receiver before ball arrives.",
-        "Is this a penalty?",
-    )
-
-    assert queries == [
+    assert plan.queries == [
         "defensive pass interference",
         "helmet contact defenseless receiver",
     ]
-    assert "CLIP FACTS:\nDefender hits receiver before ball arrives." in agent.inputs[0]  # type: ignore[operator]
 
 
-def test_run_clip_query_planner_rejects_empty_queries() -> None:
-    with pytest.raises(RuntimeError, match="no rule queries"):
-        run_clip_query_planner(
-            _FakeAgent(ClipRuleQueries(queries=["  "])),  # type: ignore[arg-type]
-            "facts",
-            "question",
-        )
+def test_clip_rule_queries_rejects_empty_queries() -> None:
+    with pytest.raises(ValidationError, match="at least one non-empty query"):
+        ClipRuleQueries(queries=["  "])
 
 
-def test_run_clip_verdict_uses_context_and_parses_verdict() -> None:
-    agent = _FakeAgent(
-        ClipVerdict(verdict="Penalty", reason="Contact before ball [doc.pdf p. 33].")
-    )
+def test_build_clip_verdict_prompt_uses_context_and_question() -> None:
+    prompt = build_clip_verdict_prompt("facts", "question", [_hit()])
 
-    verdict = run_clip_verdict(agent, "facts", "question", [_hit()])  # type: ignore[arg-type]
-
-    assert verdict.verdict == "Penalty"
-    prompt = agent.inputs[0]
-    assert isinstance(prompt, str)
     assert "CLIP FACTS:\nfacts" in prompt
     assert "[doc.pdf p. 33 | chunk-1]" in prompt
     assert "USER QUESTION:\nquestion" in prompt
 
 
-def test_run_clip_verdict_requires_context() -> None:
+def test_build_clip_verdict_prompt_requires_context() -> None:
     with pytest.raises(ValueError, match="No context chunks"):
-        run_clip_verdict(_FakeAgent(None), "facts", "question", [])  # type: ignore[arg-type]
+        build_clip_verdict_prompt("facts", "question", [])
 
 
-def test_build_chat_model_uses_settings_and_sampling() -> None:
-    settings = Settings(
+def test_chat_model_service_uses_settings_and_sampling() -> None:
+    settings = LLMSettings(
         _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="z-ai/glm-5.3-flash",
-        llm_base_url="https://openrouter.ai/api/v1",
+        api_key=SecretStr("key"),
+        model="z-ai/glm-5.3-flash",
+        base_url="https://openrouter.ai/api/v1",
     )
 
-    model = build_chat_model(
-        ObserverModelConfig(model="z-ai/glm-5.3-flash"),
-        settings,
-    )
+    model = ChatModelService(settings).build("z-ai/glm-5.3-flash")
 
     assert model.id == "z-ai/glm-5.3-flash"
     assert model.base_url == "https://openrouter.ai/api/v1"
@@ -180,57 +118,55 @@ def test_build_chat_model_uses_settings_and_sampling() -> None:
     assert model.extra_body == {"reasoning_effort": "low"}
 
 
-def test_build_chat_model_sets_low_reasoning_for_nemotron() -> None:
-    settings = Settings(
+def test_chat_model_service_applies_temperature_override() -> None:
+    settings = LLMSettings(
         _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="nvidia/nemotron-3.5-super-vl:free",
-        llm_base_url="https://openrouter.ai/api/v1",
+        api_key=SecretStr("key"),
+        model="test/model",
+        base_url="https://openrouter.ai/api/v1",
     )
 
-    model = build_chat_model(
-        QueryPlannerModelConfig(model="nvidia/nemotron-3.5-super-vl:free"),
-        settings,
-    )
+    model = ChatModelService(settings).build("test/model", temperature=0.6)
 
     assert model.temperature == 0.6
     assert model.top_p == 0.95
     assert model.extra_body == {"reasoning_effort": "low"}
 
 
-def test_verdict_model_config_uses_low_reasoning() -> None:
-    config = VerdictModelConfig(model="nvidia/nemotron-3.5-super-vl:free")
+def test_llm_settings_define_sampling_defaults() -> None:
+    settings = LLMSettings(_env_file=None)
 
-    assert config.temperature == 0.6
-    assert config.extra_body == {"reasoning_effort": "low"}
+    assert settings.temperature == 0.5
+    assert settings.query_temperature == 0.6
+    assert settings.verdict_temperature == 0.6
+    assert settings.top_p == 0.95
+    assert settings.extra_body == {"reasoning_effort": "low"}
 
 
-def test_build_chat_model_reuses_client_per_config() -> None:
-    settings = Settings(
+def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
+    settings = LLMSettings(
         _env_file=None,
-        llm_api_key=SecretStr("shared-key"),
-        llm_model="test/shared-model",
-        llm_base_url="https://example.test/v1",
+        api_key=SecretStr("shared-key"),
+        model="test/shared-model",
+        base_url="https://example.test/v1",
     )
-    config = ObserverModelConfig(model="test/shared-model")
+    service = ChatModelService(settings)
 
-    first = build_chat_model(config, settings)
-    second = build_chat_model(config, settings)
+    first = service.build("test/shared-model")
+    second = service.build("test/shared-model")
+    warmer = service.build("test/shared-model", temperature=0.8)
 
     assert first is second
+    assert warmer is not first
+    assert warmer.temperature == 0.8
     assert first.get_client() is second.get_client()
 
 
-def test_build_chat_model_requires_api_key() -> None:
-    settings = Settings(_env_file=None, llm_api_key=None, llm_model="model")
+def test_chat_model_service_requires_api_key() -> None:
+    settings = LLMSettings(_env_file=None, api_key=None, model="model")
 
     with pytest.raises(ValueError, match="LLM_API_KEY"):
-        build_chat_model(ObserverModelConfig(model="model"), settings)
-
-
-def test_run_clip_verdict_rejects_invalid_output() -> None:
-    with pytest.raises(RuntimeError, match="invalid clip verdict"):
-        run_clip_verdict(_FakeAgent(None), "facts", "question", [_hit()])  # type: ignore[arg-type]
+        ChatModelService(settings)
 
 
 def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
@@ -242,34 +178,42 @@ def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
     assert [hit.chunk_id for hit in merged] == ["b", "a", "c"]
 
 
-def test_retrieve_rule_chunks_queries_each_and_expands(
+def test_retrieval_service_retrieves_each_query_and_expands(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
 
-    def fake_query_chunks(query: str, **kwargs: object) -> list[SearchHit]:
+    def fake_query(
+        self: RetrievalService,
+        query: str,
+        **kwargs: object,
+    ) -> list[SearchHit]:
         calls.append(query)
         return [_hit(f"hit-{len(calls)}", page=33)]
 
-    monkeypatch.setattr("rule_proof.retrieval.multi_query.query_chunks", fake_query_chunks)
+    monkeypatch.setattr(RetrievalService, "_query", fake_query)
     monkeypatch.setattr(
-        "rule_proof.retrieval.multi_query.expand_neighbors",
-        lambda db_path, hits, **kwargs: hits,
+        "rule_proof.retrieval.service.expand_neighbors",
+        lambda db, hits, **kwargs: hits,
     )
+    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
 
-    hits = retrieve_rule_chunks(["query one", "query two"])
+    hits = service.retrieve(["query one", "query two"])
 
     assert calls == ["query one", "query two"]
     assert [hit.chunk_id for hit in hits] == ["hit-1", "hit-2"]
 
 
-def test_retrieve_rule_chunks_raises_when_empty(
+def test_retrieval_service_raises_when_empty(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("rule_proof.retrieval.multi_query.query_chunks", lambda *a, **k: [])
+    monkeypatch.setattr(RetrievalService, "_query", lambda self, query, **kwargs: [])
+    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
 
     with pytest.raises(NoRulebookResultsError):
-        retrieve_rule_chunks(["query"])
+        service.retrieve(["query"])
 
 
 def test_review_clip_runs_agno_workflow_with_model_overrides(
@@ -279,33 +223,41 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     frame = tmp_path / "frame_000001.jpg"
     frame.write_bytes(b"jpg")
     settings = Settings(
-        _env_file=None,
-        llm_api_key=SecretStr("key"),
-        llm_model="observer/model",
-        llm_query_model="query/model",
-        llm_verdict_model="verdict/model",
+        llm=LLMSettings(
+            _env_file=None,
+            api_key=SecretStr("key"),
+            model="observer/model",
+            query_model="query/model",
+            verdict_model="verdict/model",
+        ),
+        video=VideoSettings(_env_file=None, fps=5.0),
     )
     calls: list[tuple[str, str]] = []
+    agent_inputs: list[object] = []
+    dependencies: list[object] = []
 
     def fake_run(self: object, *, input: object, **kwargs: object) -> SimpleNamespace:
         name = getattr(self, "name", "")
         model = getattr(getattr(self, "model", None), "id", "")
         calls.append((name, model))
+        agent_inputs.append(input)
+        run_context = kwargs.get("run_context")
+        dependencies.append(getattr(run_context, "dependencies", None))
         if name == "clip_observer":
-            return SimpleNamespace(content=ClipFacts(facts="facts"))
+            return SimpleNamespace(content=ClipFacts(facts="facts"), messages=[])
         if name == "clip_query_planner":
-            return SimpleNamespace(content=ClipRuleQueries(queries=["query"]))
+            return SimpleNamespace(content=ClipRuleQueries(queries=["query"]), messages=[])
         if name == "clip_verdict":
-            return SimpleNamespace(content=ClipVerdict(verdict="Penalty", reason="reason"))
+            return SimpleNamespace(
+                content=ClipVerdict(verdict="Penalty", reason="reason"),
+                messages=[],
+            )
         raise AssertionError(f"unexpected agent: {name}")
 
     monkeypatch.setattr("agno.agent.Agent.run", fake_run)
-    monkeypatch.setattr(
-        "rule_proof.workflows.clip_review.retrieve_rule_chunks",
-        lambda queries, **kwargs: [_hit()],
-    )
+    monkeypatch.setattr(RetrievalService, "retrieve", lambda self, queries: [_hit()])
 
-    verdict = review_clip("question", [frame], fps=5, settings=settings)
+    verdict = ClipReviewService(settings).review("question", [frame])
 
     assert verdict == ClipVerdict(verdict="Penalty", reason="reason")
     assert calls == [
@@ -313,3 +265,8 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         ("clip_query_planner", "query/model"),
         ("clip_verdict", "verdict/model"),
     ]
+    assert isinstance(agent_inputs[0], Message)
+    assert isinstance(agent_inputs[1], ClipFacts)
+    assert isinstance(agent_inputs[2], str)
+    assert "CLIP FACTS:\nfacts" in agent_inputs[2]
+    assert dependencies == [{"question": "question"}] * 3
