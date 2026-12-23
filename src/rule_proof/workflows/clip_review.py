@@ -6,11 +6,23 @@ from agno.agent import Agent
 from agno.workflow import Step, StepInput, StepOutput, Workflow
 from pydantic import SecretStr
 
+from rule_proof.agents.clip_observer import (
+    ObserverModelConfig,
+    build_clip_observer_agent,
+    run_clip_observer,
+)
+from rule_proof.agents.clip_query_planner import (
+    QueryPlannerModelConfig,
+    build_clip_query_planner_agent,
+    run_clip_query_planner,
+)
+from rule_proof.agents.clip_verdict import (
+    VerdictModelConfig,
+    build_clip_verdict_agent,
+    run_clip_verdict,
+)
 from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
-from rule_proof.agents.observer import build_observer_agent, run_observer
-from rule_proof.agents.query_planner import build_query_planner_agent, run_query_planner
-from rule_proof.agents.runtime import build_chat_model, coerce_model
-from rule_proof.agents.verdict import build_verdict_agent, run_verdict
+from rule_proof.agents.runtime import build_chat_model
 from rule_proof.retrieval.multi_query import retrieve_rule_chunks
 from rule_proof.retrieval.query import DEFAULT_CANDIDATE_LIMIT, DEFAULT_NEIGHBOR_HITS, SearchHit
 from rule_proof.services.storage import DEFAULT_DB_PATH
@@ -84,9 +96,15 @@ def _build_clip_review_agents(
         llm_verdict_model=verdict_model,
     )
     return ClipReviewAgents(
-        observer=build_observer_agent(build_chat_model(observer_model, settings)),
-        query_planner=build_query_planner_agent(build_chat_model(query_model, settings)),
-        verdict=build_verdict_agent(build_chat_model(verdict_model, settings)),
+        observer=build_clip_observer_agent(
+            build_chat_model(ObserverModelConfig(model=observer_model), settings)
+        ),
+        query_planner=build_clip_query_planner_agent(
+            build_chat_model(QueryPlannerModelConfig(model=query_model), settings)
+        ),
+        verdict=build_clip_verdict_agent(
+            build_chat_model(VerdictModelConfig(model=verdict_model), settings)
+        ),
     )
 
 
@@ -137,7 +155,7 @@ def _observe_step(step_input: StepInput) -> StepOutput:
         Step output containing structured clip facts.
     """
     context = _get_context(step_input)
-    observed = run_observer(context.agents.observer, context.frames, fps=context.fps)
+    observed = run_clip_observer(context.agents.observer, context.frames, fps=context.fps)
     return StepOutput(content=observed)
 
 
@@ -154,8 +172,10 @@ def _plan_step(step_input: StepInput) -> StepOutput:
         RuntimeError: If observed facts are invalid.
     """
     context = _get_context(step_input)
-    observed = coerce_model(step_input.previous_step_content, ClipFacts, "clip facts")
-    queries = run_query_planner(
+    observed = step_input.previous_step_content
+    if not isinstance(observed, ClipFacts):
+        raise RuntimeError("Observed clip facts are invalid")
+    queries = run_clip_query_planner(
         context.agents.query_planner,
         observed.facts,
         _get_question(step_input),
@@ -177,7 +197,9 @@ def _retrieve_step(step_input: StepInput) -> StepOutput:
         NoRulebookResultsError: If no rulebook chunks are found.
     """
     context = _get_context(step_input)
-    plan = coerce_model(step_input.previous_step_content, ClipRuleQueries, "rule queries")
+    plan = step_input.previous_step_content
+    if not isinstance(plan, ClipRuleQueries):
+        raise RuntimeError("Planned rule queries are invalid")
     hits = retrieve_rule_chunks(
         plan.queries,
         db_path=context.db_path,
@@ -201,15 +223,13 @@ def _verdict_step(step_input: StepInput) -> StepOutput:
         RuntimeError: If observed facts or retrieved hits are invalid.
     """
     context = _get_context(step_input)
-    observed = coerce_model(
-        step_input.get_step_content("observe_clip"),
-        ClipFacts,
-        "clip facts",
-    )
+    observed = step_input.get_step_content("observe_clip")
+    if not isinstance(observed, ClipFacts):
+        raise RuntimeError("Observed clip facts are invalid")
     hits = step_input.previous_step_content
     if not isinstance(hits, list) or not all(isinstance(hit, SearchHit) for hit in hits):
         raise RuntimeError("Rule retrieval step returned invalid hits")
-    verdict = run_verdict(
+    verdict = run_clip_verdict(
         context.agents.verdict,
         observed.facts,
         _get_question(step_input),
@@ -284,4 +304,6 @@ def review_clip(
         input=question,
         additional_data={"clip_review": context},
     )
-    return coerce_model(result.content, ClipVerdict, "clip verdict")
+    if not isinstance(result.content, ClipVerdict):
+        raise RuntimeError("Clip verdict workflow returned invalid output")
+    return result.content

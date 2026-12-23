@@ -1,61 +1,41 @@
-from agno.models.openai import OpenAIChat
-from pydantic import BaseModel, ValidationError
+from functools import lru_cache
 
-from rule_proof.agents.sampling import clip_review_sampling_options
+from agno.models.openai import OpenAIChat
+
+from rule_proof.agents.models import AgentModelConfig
 from rule_proof.settings import Settings
 
 
-def build_chat_model(model: str, settings: Settings) -> OpenAIChat:
-    """Build an Agno OpenAI-compatible chat model from runtime settings.
+@lru_cache(maxsize=16)
+def _create_chat_model(config_json: str, api_key: str, base_url: str) -> OpenAIChat:
+    config = AgentModelConfig.model_validate_json(config_json)
+    return OpenAIChat(
+        id=config.model,
+        api_key=api_key,
+        base_url=base_url,
+        temperature=config.temperature,
+        top_p=config.top_p,
+        extra_body=config.extra_body,
+    )
+
+
+def build_chat_model(config: AgentModelConfig, settings: Settings) -> OpenAIChat:
+    """Build or reuse an Agno OpenAI-compatible chat model from an agent config.
 
     Args:
-        model: Model slug to request.
-        settings: Runtime settings with API key, base URL, and model config.
+        config: Model slug and sampling settings for the agent.
+        settings: Runtime settings with API key and base URL.
 
     Returns:
-        Configured Agno chat model.
+        Configured Agno chat model shared per config.
 
     Raises:
         ValueError: If the API key is missing.
     """
     if settings.llm_api_key is None or not settings.llm_api_key.get_secret_value():
         raise ValueError("Set LLM_API_KEY to use the LLM.")
-    return OpenAIChat(
-        id=model,
-        api_key=settings.llm_api_key.get_secret_value(),
-        base_url=settings.llm_base_url,
-        **clip_review_sampling_options(model),
+    return _create_chat_model(
+        config.model_dump_json(),
+        settings.llm_api_key.get_secret_value(),
+        settings.llm_base_url,
     )
-
-
-def coerce_model[ModelT: BaseModel](
-    content: object,
-    model_type: type[ModelT],
-    label: str,
-) -> ModelT:
-    """Validate an Agno agent response into a Pydantic output model.
-
-    Args:
-        content: Parsed model, dict, or JSON string returned by an agent.
-        model_type: Pydantic model type to validate against.
-        label: Human-readable output name for error messages.
-
-    Returns:
-        Validated model instance.
-
-    Raises:
-        RuntimeError: If the response is missing or invalid.
-    """
-    if isinstance(content, model_type):
-        return content
-    if isinstance(content, dict):
-        try:
-            return model_type.model_validate(content)
-        except ValidationError as exc:
-            raise RuntimeError(f"LLM returned invalid {label}: {exc}") from exc
-    if isinstance(content, str):
-        try:
-            return model_type.model_validate_json(content)
-        except ValidationError as exc:
-            raise RuntimeError(f"LLM returned invalid {label}: {exc}") from exc
-    raise RuntimeError(f"LLM returned invalid {label}: expected structured output")

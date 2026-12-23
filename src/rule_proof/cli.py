@@ -13,7 +13,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from rule_proof import __version__
-from rule_proof.agents.qa import answer_question
+from rule_proof.agents.rulebook_answer import answer_rulebook_question
 from rule_proof.eval import (
     BOOTSTRAP_RESAMPLES,
     DEFAULT_EVAL_LIMIT,
@@ -442,7 +442,7 @@ def ask(
             if not hits:
                 typer.echo("No results.")
                 raise typer.Exit(code=1)
-            output = answer_question(text, hits)
+            output = answer_rulebook_question(text, hits)
         else:
             with tempfile.TemporaryDirectory() as temp_dir:
                 frames = extract_frames(clip, Path(temp_dir), fps=DEFAULT_FRAME_FPS)

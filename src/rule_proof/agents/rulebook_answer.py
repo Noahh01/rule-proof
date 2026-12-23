@@ -1,12 +1,26 @@
+from functools import lru_cache
+
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
+from pydantic import Field, SecretStr
 
+from rule_proof.agents.models import AgentModelConfig
 from rule_proof.agents.runtime import build_chat_model
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.settings import Settings
 
-QA_SYSTEM_PROMPT = (
+
+class RulebookAnswerModelConfig(AgentModelConfig):
+    """Model configuration for the rulebook answer agent."""
+
+    temperature: float = 0.5
+    extra_body: dict[str, str | float | int] = Field(
+        default_factory=lambda: {"reasoning_effort": "low"}
+    )
+
+
+RULEBOOK_ANSWER_PROMPT = (
     "You are a rulebook assistant. Answer the user's question directly using only "
     "the provided rulebook context. Start with the most relevant rule or definition, then "
     "add only the supporting details needed to answer, and ignore loosely related "
@@ -21,7 +35,7 @@ QA_SYSTEM_PROMPT = (
 )
 
 
-def build_qa_agent(model: OpenAIChat) -> Agent:
+def build_rulebook_answer_agent(model: OpenAIChat) -> Agent:
     """Build the Agno rulebook question-answering agent.
 
     Args:
@@ -31,14 +45,27 @@ def build_qa_agent(model: OpenAIChat) -> Agent:
         Configured Agno agent.
     """
     return Agent(
-        name="rulebook_qa",
+        name="rulebook_answer",
         model=model,
-        instructions=[QA_SYSTEM_PROMPT],
+        instructions=[RULEBOOK_ANSWER_PROMPT],
         telemetry=False,
     )
 
 
-def answer_question(
+@lru_cache(maxsize=8)
+def _cached_rulebook_answer_agent(model: str, api_key: str, base_url: str) -> Agent:
+    settings = Settings(
+        _env_file=None,
+        llm_api_key=SecretStr(api_key),
+        llm_base_url=base_url,
+        llm_model=model,
+    )
+    return build_rulebook_answer_agent(
+        build_chat_model(RulebookAnswerModelConfig(model=model), settings)
+    )
+
+
+def answer_rulebook_question(
     question: str,
     hits: list[SearchHit],
     *,
@@ -61,7 +88,8 @@ def answer_question(
     if not hits:
         raise ValueError("No context chunks supplied")
     config = settings or Settings()
-    agent = build_qa_agent(build_chat_model(config.llm_model or "", config))
+    api_key = config.llm_api_key.get_secret_value() if config.llm_api_key is not None else ""
+    agent = _cached_rulebook_answer_agent(config.llm_model or "", api_key, config.llm_base_url)
     user_prompt = f"Rulebook context:\n\n{format_context(hits)}\n\nQuestion: {question}"
     response = agent.run(input=user_prompt)
     content = response.content

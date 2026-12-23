@@ -94,7 +94,7 @@ instead. There is no multi-turn chat layer yet.
 | Embeddings | `src/rule_proof/retrieval/embeddings.py` |
 | Store + FTS | `src/rule_proof/services/storage.py` |
 | Hybrid search + rerank + neighbors | `src/rule_proof/retrieval/query.py`, `reranker.py` |
-| Text answer | `src/rule_proof/agents/qa.py` |
+| Text answer | `src/rule_proof/agents/rulebook_answer.py` |
 | Clip review workflow | `src/rule_proof/agents/`, `workflows/clip_review.py` |
 | Retrieval metrics | `src/rule_proof/eval.py` |
 

@@ -244,7 +244,10 @@ def test_ask_without_clip_uses_text_answer(
 ) -> None:
     hits = [_eval_hit("chunk-1", 50)]
     monkeypatch.setattr("rule_proof.cli.query_chunks", lambda *args, **kwargs: hits)
-    monkeypatch.setattr("rule_proof.cli.answer_question", lambda text, context: "text only")
+    monkeypatch.setattr(
+        "rule_proof.cli.answer_rulebook_question",
+        lambda text, context: "text only",
+    )
 
     def fail_extract(source: Path, output_dir: Path, *, fps: float) -> list[Path]:
         raise AssertionError("clip extraction should not run")

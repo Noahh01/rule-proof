@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 import lancedb
@@ -10,6 +11,11 @@ from rule_proof.services.storage import DEFAULT_DB_PATH, TABLE_NAME
 
 DEFAULT_CANDIDATE_LIMIT = 20
 DEFAULT_NEIGHBOR_HITS = 2
+
+
+@lru_cache(maxsize=8)
+def _connect_db(db_path: Path) -> lancedb.DBConnection:
+    return lancedb.connect(db_path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +65,7 @@ def search_chunks(
     Raises:
         ValueError: If the chunks table has not been ingested yet.
     """
-    db = lancedb.connect(db_path)
+    db = _connect_db(db_path)
     if TABLE_NAME not in db.list_tables().tables:
         raise ValueError(f"No {TABLE_NAME!r} table in {db_path}; run ingest first.")
     table = db.open_table(TABLE_NAME)
@@ -154,7 +160,7 @@ def expand_neighbors(
         raise ValueError("window must be non-negative")
     if limit <= 0 or window == 0:
         return hits
-    db = lancedb.connect(db_path)
+    db = _connect_db(db_path)
     if TABLE_NAME not in db.list_tables().tables:
         raise ValueError(f"No {TABLE_NAME!r} table in {db_path}; run ingest first.")
     table = db.open_table(TABLE_NAME)

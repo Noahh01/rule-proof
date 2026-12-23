@@ -3,7 +3,13 @@ from pathlib import Path
 import pytest
 
 from rule_proof.retrieval.embeddings import VECTOR_DIM
-from rule_proof.retrieval.query import SearchHit, expand_neighbors, rerank_hits, search_chunks
+from rule_proof.retrieval.query import (
+    SearchHit,
+    _connect_db,
+    expand_neighbors,
+    rerank_hits,
+    search_chunks,
+)
 from rule_proof.services.storage import ChunkRecord, write_chunks
 
 
@@ -25,6 +31,10 @@ def _record(
         text=text,
         vector=vector,
     )
+
+
+def test_connect_db_reuses_connection(tmp_path: Path) -> None:
+    assert _connect_db(tmp_path) is _connect_db(tmp_path)
 
 
 def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:

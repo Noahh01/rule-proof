@@ -3,24 +3,32 @@ from pathlib import Path
 from agno.agent import Agent
 from agno.models.message import Message
 from agno.models.openai import OpenAIChat
+from pydantic import Field
 
-from rule_proof.agents.models import ClipFacts
-from rule_proof.agents.runtime import coerce_model
+from rule_proof.agents.models import AgentModelConfig, ClipFacts
 from rule_proof.services.video_processor import image_data_url
 
-OBSERVER_SYSTEM_PROMPT = (
-    "Describe only what visibly happens in the clip, in chronological order, in at most "
-    "70 words. Cover: what each relevant player does and in what direction; who "
-    "initiates any contact and who receives it; what body part is used and where it "
-    "lands (head/neck/helmet, chest, arm, legs); whether a player is defenseless or in "
-    "the air; the ball's status and timing versus contact (before/after, caught, "
-    "incomplete, loose); whether the defender is playing the ball; and what the camera "
-    "obscures. Use only visible facts; do not mention rules or penalties."
+
+class ObserverModelConfig(AgentModelConfig):
+    """Model configuration for the clip observer agent."""
+
+    temperature: float = 0.5
+    extra_body: dict[str, str | float | int] = Field(
+        default_factory=lambda: {"reasoning_effort": "low"}
+    )
+
+
+CLIP_OBSERVER_PROMPT = (
+    "Describe exactly what visibly happens in the scene, in chronological order and one "
+    "paragraph: each participant's actions and movement, and any physical contact—who "
+    "makes contact with whom, which body parts are involved, and how it happens "
+    "relative to the play. If contact or an action is obscured, say it is unclear rather "
+    "than saying it did not happen. Report only visible facts; no rules or penalties."
 )
-OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
+CLIP_OBSERVER_QUESTION = "Describe exactly what visibly happens in this clip."
 
 
-def build_observer_message(frames: list[Path], *, fps: float) -> Message:
+def build_clip_observer_message(frames: list[Path], *, fps: float) -> Message:
     """Build a user message with timestamped frame images.
 
     Args:
@@ -34,11 +42,11 @@ def build_observer_message(frames: list[Path], *, fps: float) -> Message:
     for index, frame_path in enumerate(frames):
         content.append({"type": "text", "text": f"[{index / fps:.1f}s]"})
         content.append({"type": "image_url", "image_url": {"url": image_data_url(frame_path)}})
-    content.append({"type": "text", "text": OBSERVER_QUESTION})
+    content.append({"type": "text", "text": CLIP_OBSERVER_QUESTION})
     return Message(role="user", content=content)
 
 
-def build_observer_agent(model: OpenAIChat) -> Agent:
+def build_clip_observer_agent(model: OpenAIChat) -> Agent:
     """Build the Agno clip observer agent.
 
     Args:
@@ -50,13 +58,13 @@ def build_observer_agent(model: OpenAIChat) -> Agent:
     return Agent(
         name="clip_observer",
         model=model,
-        instructions=[OBSERVER_SYSTEM_PROMPT],
+        instructions=[CLIP_OBSERVER_PROMPT],
         output_schema=ClipFacts,
         telemetry=False,
     )
 
 
-def run_observer(agent: Agent, frames: list[Path], *, fps: float) -> ClipFacts:
+def run_clip_observer(agent: Agent, frames: list[Path], *, fps: float) -> ClipFacts:
     """Run the clip observer agent over timestamped frames.
 
     Args:
@@ -75,8 +83,10 @@ def run_observer(agent: Agent, frames: list[Path], *, fps: float) -> ClipFacts:
         raise ValueError("No frames supplied")
     if fps <= 0:
         raise ValueError("fps must be positive")
-    response = agent.run(input=build_observer_message(frames, fps=fps))
-    observed = coerce_model(response.content, ClipFacts, "clip facts")
+    response = agent.run(input=build_clip_observer_message(frames, fps=fps))
+    observed = response.content
+    if not isinstance(observed, ClipFacts):
+        raise RuntimeError("LLM returned invalid clip facts")
     if not observed.facts.strip():
         raise RuntimeError("LLM returned empty clip facts")
     return observed
