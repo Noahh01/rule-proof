@@ -26,7 +26,6 @@ from rule_proof.eval import (
 from rule_proof.ingest.pipeline import ingest_pdf
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
-from rule_proof.services.rulebook_answer import RulebookAnswerService
 from rule_proof.services.video_processor import VideoProcessingError, extract_frames
 from rule_proof.settings import Settings
 from rule_proof.workflows import ClipReviewService
@@ -411,7 +410,11 @@ def eval_dataset(
 
 @app.command()
 def ask(
-    text: Annotated[str, typer.Argument(help="Question to answer from the rulebook.")],
+    text: Annotated[str, typer.Argument(help="Question about the clip.")],
+    clip: Annotated[
+        Path,
+        typer.Option(help="Video clip to analyze with the question."),
+    ],
     db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
     limit: Annotated[int | None, typer.Option(help="Maximum number of reranked results.")] = None,
     candidates: Annotated[
@@ -422,20 +425,16 @@ def ask(
         int | None,
         typer.Option(help="Top-ranked hits to expand with adjacent chunks."),
     ] = None,
-    clip: Annotated[
-        Path | None,
-        typer.Option(help="Optional video clip to analyze with the question."),
-    ] = None,
 ) -> None:
-    """Answer a question using retrieved rulebook context and an LLM.
+    """Review a video clip and answer a question about it.
 
     Args:
-        text: Question to answer.
+        text: Question about the clip.
         db: LanceDB directory.
         limit: Maximum number of reranked results.
         candidates: Number of hybrid-search candidates to rerank.
         neighbor_hits: Top-ranked hits to expand with adjacent chunks.
-        clip: Optional video clip to analyze.
+        clip: Video clip to analyze.
     """
     try:
         config = _settings(
@@ -446,17 +445,10 @@ def ask(
                 "neighbor_hits": neighbor_hits,
             }
         )
-        if clip is None:
-            hits = RetrievalService(config.retrieval).query(text)
-            if not hits:
-                typer.echo("No results.")
-                raise typer.Exit(code=1)
-            output = RulebookAnswerService(config).answer(text, hits)
-        else:
-            with tempfile.TemporaryDirectory() as temp_dir:
-                frames = extract_frames(clip, Path(temp_dir), config.video)
-                verdict = ClipReviewService(config).review(text, frames)
-            output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            frames = extract_frames(clip, Path(temp_dir), config.video)
+            verdict = ClipReviewService(config).review(text, frames)
+        output = f"Verdict: {verdict.verdict}\nReason: {verdict.reason}"
     except NoRulebookResultsError as exc:
         typer.echo("No results.")
         raise typer.Exit(code=1) from exc

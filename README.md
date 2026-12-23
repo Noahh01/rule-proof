@@ -19,7 +19,7 @@ requires `ffmpeg`.
 
 The goal is to take a rulebook PDF and a clip/play description, find the relevant
 rules, and produce a verdict with citations. The core is a local retrieval
-pipeline over one rulebook store; `ask` uses Agno agents over that retrieval.
+pipeline over one rulebook store; `ask` runs the Agno clip-review workflow over that retrieval.
 
 Design principles:
 
@@ -41,7 +41,7 @@ Start here, then use the tables as a refresher.
 text → joined stream → global chunks (≤512 tokens) → Harrier vectors plus page
 metadata, with a BM25 index. A query runs vector search and BM25, fuses their
 rankings with RRF into 20 candidates, reranks to 5 with a cross-encoder, and adds
-±1 neighbor chunks around the top 2. `ask` sends that context to an LLM. Memory
+±1 neighbor chunks around the top 2. `ask` feeds that context into the clip-review workflow. Memory
 hook: **PDF → chunks → two retrievers → RRF → rerank → neighbors → answer.**
 
 **Example: "What is a hip-drop tackle?"**
@@ -79,11 +79,10 @@ Query:
 | 4 | Fuse (RRF) | `Σ 1/(60 + rank)` over both lists, then take top 20 | Scores are not comparable; ranks are; cheap and untrained |
 | 5 | Rerank | `bge-reranker-v2-m3` scores (query, chunk) pairs, keeps top 5 | Cross-encoder sees both together; bi-encoder only met via vectors |
 | 6 | Neighbors | Top 2 hits ±1 chunk, same doc, deduped, document order | Rules split across chunks; context stays small; neighbors are marked |
-| 7 | Output | `SearchHit` with text, pages, score, `is_neighbor` | Feeds `query` output and `ask` context |
+| 7 | Output | `SearchHit` with text, pages, score, `is_neighbor` | Feeds `query` output and clip-review context |
 
-`ask` uses the same retrieval, formats those hits with source/pages/chunk ID, and
-answers through an Agno agent. With `--clip` it runs the three-agent Agno workflow
-instead. There is no multi-turn chat layer yet.
+`ask` requires `--clip` and runs the three-agent Agno workflow over the same
+retrieval. There is no multi-turn chat layer yet.
 
 **Module map**
 
@@ -94,7 +93,6 @@ instead. There is no multi-turn chat layer yet.
 | Embeddings | `src/rule_proof/retrieval/embeddings.py` |
 | Store + FTS | `src/rule_proof/services/storage.py` |
 | Hybrid search + rerank + neighbors | `src/rule_proof/retrieval/query.py`, `reranker.py` |
-| Text answer | `src/rule_proof/agents/rulebook_answer.py` |
 | Clip review workflow | `src/rule_proof/agents/`, `workflows/clip_review.py` |
 | Retrieval metrics | `src/rule_proof/eval.py` |
 
@@ -109,10 +107,8 @@ instead. There is no multi-turn chat layer yet.
 
 ## Asking an LLM (`rule-proof ask`)
 
-`ask` runs the same retrieval pipeline, formats the returned chunks (source,
-pages, chunk ID, text), and answers through an Agno agent backed by the
-configured OpenAI-compatible endpoint. Pass `--clip PATH` to run the three-agent
-Agno clip-review workflow instead.
+`ask` requires `--clip PATH` and runs the three-agent Agno clip-review workflow
+over the configured OpenAI-compatible endpoint.
 
 ### Configuration
 
@@ -153,32 +149,24 @@ EVAL_BOOTSTRAP_SEED=0
   and 3; both fall back to `LLM_MODEL` when unset.
 - Sampling defaults and low reasoning effort live in `LLMSettings`.
 - CLI flags override the corresponding settings values for that command.
-- Services (`ChatModelService`, `RetrievalService`, `RulebookAnswerService`,
-  `ClipReviewService`) receive settings at construction; agent builders receive
-  only an already-built Agno model.
-- Text-only `ask` sends the question and retrieved rulebook context; retrieval
-  itself stays local.
+- Services (`ChatModelService`, `RetrievalService`, `ClipReviewService`)
+  receive settings at construction; agent builders receive only an already-built
+  Agno model.
+- Retrieval itself stays local.
 
 ### Run
-
-```bash
-uv run rule-proof ask "What makes a facemask tackle a foul?"
-```
-
-With a clip (requires `ffmpeg`; frames are extracted at 5 FPS, max 720p and 15s,
-and sent as timestamp-labeled images):
 
 ```bash
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
 ```
 
-The prompt tells the model to:
-- answer only from the provided rulebook context,
-- lead with the directly relevant rule and ignore loosely related text,
+Frames are extracted with `ffmpeg` at 5 FPS, max 720p and 15s, and sent as
+timestamp-labeled images. The verdict prompt tells the model to:
+- use only the clip facts and retrieved rulebook context,
 - cite claims like `[2026-NFL-Rulebook-Text.pdf p. 50]` using supporting pages only,
 - say when the context does not establish an answer.
 
-With `--clip`, an Agno workflow runs three agents plus a local retrieval step:
+An Agno workflow runs three agents plus a local retrieval step:
 1. **Observer** watches 5 FPS timestamp-labeled frames and extracts visible facts
    (no question or rulebook).
 2. **Query planner** turns those facts plus the question into 1–3 targeted rulebook
@@ -285,7 +273,7 @@ stays about retrieval ordering.
 | RRF | combining two incomparable ranked lists cheaply |
 | Cross-encoder rerank | precise ordering of top candidates |
 | Neighbor expansion | surrounding rule context around the best hits |
-| Agno agent (`ask`) | turns retrieved context into a cited answer |
+| Agno clip-review workflow (`ask`) | turns retrieved context into a cited verdict |
 
 ## Code map
 
@@ -302,7 +290,7 @@ stays about retrieval ordering.
 | `src/rule_proof/retrieval/service.py` | `RetrievalService`: settings-configured DB/embedder/reranker wiring |
 | `src/rule_proof/retrieval/reranker.py` | Local cross-encoder query-chunk reranker |
 | `src/rule_proof/retrieval/multi_query.py` | Multi-query retrieval merge (RRF) for planned queries |
-| `src/rule_proof/agents/` | Agno agents: rulebook Q&A, clip observer, rule-query planner, verdict |
+| `src/rule_proof/agents/` | Agno agents: clip observer, rule-query planner, verdict |
 | `src/rule_proof/workflows/clip_review.py` | Agno workflow: observe → plan queries → retrieve → verdict |
 | `src/rule_proof/retrieval/context.py` | Format retrieved chunks with source/page labels |
 | `src/rule_proof/services/video_processor.py` | `ffmpeg` frame extraction + image data URLs |
@@ -321,9 +309,6 @@ uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf
 
 # Search: rerank 20 candidates, keep top 5, expand neighbors of top 2
 uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-hits 2
-
-# Ask the LLM using the same retrieved context
-uv run rule-proof ask "What makes a facemask tackle a foul?"
 
 # Run the Agno clip-review workflow (observe → plan queries → retrieve → verdict)
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4

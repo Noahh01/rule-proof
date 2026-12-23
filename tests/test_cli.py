@@ -236,42 +236,6 @@ def test_ask_with_clip_retrieves_context_and_answers(
     assert settings.retrieval.neighbor_hits == 1
 
 
-def test_ask_without_clip_uses_text_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    hits = [_eval_hit("chunk-1", 50)]
-
-    class FakeRetrievalService:
-        def __init__(self, settings: Settings) -> None:
-            pass
-
-        def query(self, text: str) -> list[SearchHit]:
-            return hits
-
-    class FakeRulebookAnswerService:
-        def __init__(self, settings: Settings) -> None:
-            pass
-
-        def answer(self, question: str, context: list[SearchHit]) -> str:
-            return "text only"
-
-    def fail_extract(
-        source: Path,
-        output_dir: Path,
-        settings: VideoSettings,
-    ) -> list[Path]:
-        raise AssertionError("clip extraction should not run")
-
-    monkeypatch.setattr("rule_proof.cli.RetrievalService", FakeRetrievalService)
-    monkeypatch.setattr("rule_proof.cli.RulebookAnswerService", FakeRulebookAnswerService)
-    monkeypatch.setattr("rule_proof.cli.extract_frames", fail_extract)
-
-    result = CliRunner().invoke(app, ["ask", "What is a foul?"])
-
-    assert result.exit_code == 0
-    assert result.output.strip() == "text only"
-
-
 def test_ask_with_clip_reports_no_results(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

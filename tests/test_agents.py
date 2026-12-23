@@ -11,11 +11,18 @@ from rule_proof.agents.clip_observer import (
 )
 from rule_proof.agents.clip_verdict import build_clip_verdict_prompt
 from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
+from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
 from rule_proof.services.llm import ChatModelService
-from rule_proof.settings import LLMSettings, RetrievalSettings, Settings, VideoSettings
+from rule_proof.settings import (
+    DEFAULT_LLM_BASE_URL,
+    LLMSettings,
+    RetrievalSettings,
+    Settings,
+    VideoSettings,
+)
 from rule_proof.workflows.clip_review import ClipReviewService
 
 
@@ -86,6 +93,13 @@ def test_clip_rule_queries_normalizes_and_deduplicates_queries() -> None:
 def test_clip_rule_queries_rejects_empty_queries() -> None:
     with pytest.raises(ValidationError, match="at least one non-empty query"):
         ClipRuleQueries(queries=["  "])
+
+
+def test_format_context_includes_source_pages_and_chunk_id() -> None:
+    context = format_context([_hit()])
+
+    assert "[doc.pdf p. 33 | chunk-1]" in context
+    assert "rule text" in context
 
 
 def test_build_clip_verdict_prompt_uses_context_and_question() -> None:
@@ -160,6 +174,14 @@ def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
     assert warmer is not first
     assert warmer.temperature == 0.8
     assert first.get_client() is second.get_client()
+
+
+def test_settings_default_to_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+
+    settings = Settings(_env_file=None, llm=LLMSettings(_env_file=None))
+
+    assert settings.llm.base_url == DEFAULT_LLM_BASE_URL
 
 
 def test_chat_model_service_requires_api_key() -> None:
