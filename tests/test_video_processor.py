@@ -1,10 +1,12 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from rule_proof.services.video_processor import (
-    _score_state,
+    _motion_score,
     _select_indices,
+    _TrackState,
     image_data_url,
     resolve_device,
     select_major_frames,
@@ -36,36 +38,60 @@ def _settings(**overrides: object) -> VideoSettings:
     return VideoSettings(_env_file=None, **overrides)  # type: ignore[arg-type]
 
 
-def test_select_indices_keeps_coverage_and_top_event_frame() -> None:
-    rows = [(index, index / 10, 0.1) for index in range(101)]
-    rows[48] = (48, 4.8, 10.0)
+def test_select_indices_focuses_budget_on_action_window() -> None:
+    rows = [(index, index / 10, 0.0) for index in range(101)]
+    for index in range(45, 56):
+        rows[index] = (index, index / 10, 1.0)
 
-    selected = _select_indices(rows, _settings(max_major_frames=8, major_coverage_seconds=3.0))
+    selected = _select_indices(
+        rows,
+        _settings(
+            max_major_frames=10,
+            min_major_gap=0.1,
+            major_coverage_ratio=0.2,
+            motion_smoothing_seconds=0.5,
+        ),
+    )
 
-    assert len(selected) <= 8
+    assert len(selected) <= 10
     assert selected[0] == 0
     assert selected[-1] == 100
-    assert 48 in selected
+    assert len([index for index in selected if 45 <= index <= 55]) >= 6
 
 
-def test_first_frame_has_zero_state_score() -> None:
-    current = [(1, 0.1, 0.1), (2, 0.2, 0.1)]
+def test_select_indices_falls_back_to_uniform_coverage_when_static() -> None:
+    rows = [(index, index / 10, 0.0) for index in range(101)]
 
-    assert _score_state([], current) == 0.0
+    selected = _select_indices(rows, _settings(max_major_frames=10, min_major_gap=0.1))
 
-
-def test_score_state_ignores_global_camera_pan() -> None:
-    previous = [(1, 0.1, 0.1), (2, 0.2, 0.1), (3, 0.3, 0.1)]
-    current = [(1, 0.15, 0.1), (2, 0.25, 0.1), (3, 0.35, 0.1)]
-
-    assert _score_state(previous, current) == pytest.approx(0.0)
+    assert len(selected) == 10
+    assert selected[0] == 0
+    assert selected[-1] == 100
+    assert all(selected[index + 1] - selected[index] >= 1 for index in range(len(selected) - 1))
 
 
-def test_score_state_detects_players_converging() -> None:
-    previous = [(1, 0.1, 0.5), (2, 0.6, 0.5)]
-    current = [(1, 0.2, 0.5), (2, 0.4, 0.5)]
+def test_first_frame_has_zero_motion_score() -> None:
+    current = [_TrackState(track_id=1, x=0.1, y=0.1)]
+    warp = np.eye(2, 3, dtype=np.float64)
 
-    assert _score_state(previous, current) > 0.0
+    assert _motion_score([], current, warp, (100, 100)) == pytest.approx(0.0)
+
+
+def test_motion_score_ignores_camera_pan_for_tracked_objects() -> None:
+    warp = np.array([[1.0, 0.0, 10.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+    previous = [_TrackState(track_id=1, x=0.2, y=0.5)]
+    current = [_TrackState(track_id=1, x=0.3, y=0.5)]
+
+    assert _motion_score(previous, current, warp, (100, 100)) == pytest.approx(0.0)
+
+
+def test_motion_score_includes_local_track_motion() -> None:
+    warp = np.eye(2, 3, dtype=np.float64)
+    previous = [_TrackState(track_id=1, x=0.2, y=0.5)]
+    current = [_TrackState(track_id=1, x=0.3, y=0.5)]
+
+    expected = (0.1 * 100.0) / np.hypot(100, 100)
+    assert _motion_score(previous, current, warp, (100, 100)) == pytest.approx(expected)
 
 
 def test_resolve_device_uses_explicit_value() -> None:

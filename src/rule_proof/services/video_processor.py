@@ -5,7 +5,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scenedetect import AdaptiveDetector, VideoOpenFailure, detect
 from ultralytics import YOLO
+from ultralytics.trackers.utils.gmc import GMC
 
 from rule_proof.settings import VideoSettings
 
@@ -34,6 +36,13 @@ class SelectedFrame:
     index: int
     timestamp: float
     path: Path
+
+
+@dataclass(frozen=True, slots=True)
+class _TrackState:
+    track_id: int | None
+    x: float
+    y: float
 
 
 def resolve_device(device: str) -> str:
@@ -85,69 +94,87 @@ def _iter_video_frames(
         capture.release()
 
 
+def _detect_scene_cuts(source: Path) -> set[int]:
+    try:
+        scenes = detect(str(source), AdaptiveDetector(), start_in_scene=True)
+    except VideoOpenFailure as exc:
+        raise VideoProcessingError(f"Could not open video: {source}") from exc
+    return {start.frame_num for start, _ in scenes if start.frame_num > 0}
+
+
+def _reset_tracker(model: YOLO) -> None:
+    predictor = getattr(model, "predictor", None)
+    trackers = getattr(predictor, "trackers", None) if predictor is not None else None
+    if trackers:
+        for tracker in trackers:
+            tracker.reset()
+
+
 def _frame_state(
     result: object,
     frame_shape: tuple[int, int],
-) -> list[tuple[int | None, float, float]]:
+) -> list[_TrackState]:
     boxes = getattr(result, "boxes", None)
     if boxes is None or len(boxes) == 0:
         return []
-    centers = boxes.xywh[:, :2].detach().cpu().numpy()
+    xywh = boxes.xywh.detach().cpu().numpy()
     ids = boxes.id
     track_ids: list[int | None] = (
         [int(value) for value in ids.int().cpu().tolist()]
         if ids is not None
-        else [None] * len(centers)
+        else [None] * len(xywh)
     )
     height, width = frame_shape
     return [
-        (track_id, float(x) / width, float(y) / height)
-        for track_id, (x, y) in zip(track_ids, centers, strict=True)
+        _TrackState(
+            track_id=track_id,
+            x=float(x) / width,
+            y=float(y) / height,
+        )
+        for track_id, (x, y, _, _) in zip(track_ids, xywh, strict=True)
     ]
 
 
-def _score_state(
-    previous: list[tuple[int | None, float, float]],
-    current: list[tuple[int | None, float, float]],
+def _motion_score(
+    previous: list[_TrackState],
+    current: list[_TrackState],
+    warp: np.ndarray,
+    frame_shape: tuple[int, int],
 ) -> float:
     if not previous:
         return 0.0
-    if not current:
-        return 1.0
+    height, width = frame_shape
+    diagonal = float(np.hypot(width, height))
+    previous_by_id = {track.track_id: track for track in previous if track.track_id is not None}
+    total = 0.0
+    for track in current:
+        if track.track_id is None or track.track_id not in previous_by_id:
+            continue
+        old = previous_by_id[track.track_id]
+        warped = warp @ np.array([old.x * width, old.y * height, 1.0], dtype=np.float64)
+        dx = track.x * width - warped[0]
+        dy = track.y * height - warped[1]
+        total += float(np.hypot(dx, dy) / diagonal)
+    return total
 
-    previous_map = {track_id: (x, y) for track_id, x, y in previous if track_id is not None}
-    current_map = {track_id: (x, y) for track_id, x, y in current if track_id is not None}
-    common = sorted(previous_map.keys() & current_map.keys())
-    motion = 0.0
-    if common:
-        deltas = np.array(
-            [
-                (
-                    current_map[track_id][0] - previous_map[track_id][0],
-                    current_map[track_id][1] - previous_map[track_id][1],
-                )
-                for track_id in common
-            ],
-            dtype=np.float32,
-        )
-        if len(deltas) >= 3:
-            deltas = deltas - np.median(deltas, axis=0)
-        motion = float(np.max(np.linalg.norm(deltas, axis=1)))
 
-    pair_change = 0.0
-    if len(common) >= 2:
-        for first_index, first_id in enumerate(common):
-            for second_id in common[first_index + 1 :]:
-                old_distance = np.linalg.norm(
-                    np.array(previous_map[first_id]) - np.array(previous_map[second_id])
-                )
-                new_distance = np.linalg.norm(
-                    np.array(current_map[first_id]) - np.array(current_map[second_id])
-                )
-                pair_change = max(pair_change, abs(float(old_distance - new_distance)))
-
-    count_change = abs(len(current) - len(previous)) / max(len(current), len(previous), 1)
-    return motion + pair_change + 0.25 * count_change
+def _smooth_scores(
+    scores: np.ndarray,
+    times: np.ndarray,
+    smoothing_seconds: float,
+) -> np.ndarray:
+    if smoothing_seconds <= 0 or len(scores) < 2:
+        return scores
+    deltas = np.diff(times)
+    positive = deltas[deltas > 0]
+    if positive.size == 0:
+        return scores
+    interval = float(np.median(positive))
+    window = max(1, round(smoothing_seconds / interval))
+    if window <= 1:
+        return scores
+    kernel = np.ones(window, dtype=np.float64) / window
+    return np.convolve(scores, kernel, mode="same")
 
 
 def _select_indices(
@@ -156,35 +183,46 @@ def _select_indices(
 ) -> list[int]:
     if not rows:
         return []
-    times = [time for _, time, _ in rows]
-    selected: set[int] = {rows[0][0], rows[-1][0]}
-    selected_times = {time for index, time, _ in rows if index in selected}
-    duration = times[-1] - times[0]
-    coverage = max(
-        settings.major_coverage_seconds,
-        duration / max(settings.max_major_frames * 0.5, 1.0),
-    )
-    next_coverage = 0.0
-    for index, time, _ in rows:
-        if time >= next_coverage and len(selected) < settings.max_major_frames:
-            selected.add(index)
-            selected_times.add(time)
-            next_coverage = time + coverage
+    budget = min(settings.max_major_frames, len(rows))
+    times = np.array([time for _, time, _ in rows], dtype=np.float64)
+    scores = np.array([score for _, _, score in rows], dtype=np.float64)
+    smoothed = _smooth_scores(scores, times, settings.motion_smoothing_seconds)
 
-    ranked = sorted(rows, key=lambda row: row[2], reverse=True)
-    while len(selected) < settings.max_major_frames:
-        candidates = [
-            (index, time)
-            for index, time, _ in ranked
-            if index not in selected
-            and all(abs(time - kept_time) >= settings.min_major_gap for kept_time in selected_times)
-        ]
-        if not candidates:
-            break
-        index, time = candidates[0]
-        selected.add(index)
-        selected_times.add(time)
-    return sorted(selected)
+    selected: set[int] = set()
+    selected_times: list[float] = []
+
+    def can_add(row_index: int) -> bool:
+        time = float(times[row_index])
+        return all(abs(time - kept) >= settings.min_major_gap for kept in selected_times)
+
+    coverage_count = min(budget, max(2, round(budget * settings.major_coverage_ratio)))
+    action_count = budget - coverage_count
+    if action_count > 0 and float(np.ptp(smoothed)) > 0:
+        ranked = sorted(range(len(rows)), key=lambda i: (-smoothed[i], times[i]))
+        for row_index in ranked:
+            if len(selected) >= action_count:
+                break
+            if can_add(row_index):
+                selected.add(row_index)
+                selected_times.append(float(times[row_index]))
+
+    remaining = budget - len(selected)
+    if remaining > 0:
+        targets = (
+            np.linspace(times[0], times[-1], remaining)
+            if remaining > 1
+            else np.array([(times[0] + times[-1]) / 2])
+        )
+        for target in targets:
+            candidates = [i for i in range(len(rows)) if i not in selected and can_add(i)]
+            if not candidates:
+                continue
+            row_index = min(candidates, key=lambda i: (abs(times[i] - target), times[i]))
+            selected.add(row_index)
+            selected_times.append(float(times[row_index]))
+            if len(selected) >= budget:
+                break
+    return sorted(rows[row_index][0] for row_index in selected)
 
 
 def select_major_frames(
@@ -192,7 +230,10 @@ def select_major_frames(
     output_dir: Path,
     settings: VideoSettings,
 ) -> list[SelectedFrame]:
-    """Select and save representative frames across a clip using YOLO tracking.
+    """Select and save representative frames across a clip.
+
+    Shots are detected with PySceneDetect, camera motion is estimated with
+    Ultralytics GMC, and tracked objects are scored with the BoT-SORT tracker.
 
     Args:
         source: Input video clip.
@@ -208,36 +249,37 @@ def select_major_frames(
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
+    cut_frames = _detect_scene_cuts(source)
     model = YOLO(settings.model)
     device = resolve_device(settings.device)
+    gmc = GMC(method="orb", downscale=2)
     rows: list[tuple[int, float, float]] = []
-    previous_state: list[tuple[int | None, float, float]] = []
-    previous_gray: np.ndarray | None = None
+    previous_tracks: list[_TrackState] = []
+    previous_index: int | None = None
 
     for index, timestamp, image in _iter_video_frames(
         source,
         target_fps=settings.analysis_fps,
         max_seconds=settings.max_seconds,
     ):
+        if previous_index is not None and any(previous_index < cut <= index for cut in cut_frames):
+            gmc.reset_params()
+            _reset_tracker(model)
+            previous_tracks = []
+        warp = gmc.apply(image)
         result = model.track(
             image,
             persist=True,
-            tracker="bytetrack.yaml",
+            tracker=settings.tracker,
             conf=settings.confidence,
             device=device,
             verbose=False,
         )[0]
-        state = _frame_state(result, image.shape[:2])
-        gray = cv2.cvtColor(cv2.resize(image, (64, 36)), cv2.COLOR_BGR2GRAY)
-        visual_change = (
-            0.0
-            if previous_gray is None
-            else float(np.mean(cv2.absdiff(gray, previous_gray))) / 255.0
-        )
-        score = 2.0 * visual_change + _score_state(previous_state, state)
+        tracks = _frame_state(result, image.shape[:2])
+        score = _motion_score(previous_tracks, tracks, warp, image.shape[:2])
         rows.append((index, timestamp, score))
-        previous_state = state
-        previous_gray = gray
+        previous_tracks = tracks
+        previous_index = index
 
     selected = _select_indices(rows, settings)
     selected_set = set(selected)

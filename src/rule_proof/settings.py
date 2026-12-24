@@ -88,7 +88,9 @@ class VideoSettings(_EnvSettings):
         confidence: Minimum detection confidence.
         max_major_frames: Maximum number of selected major frames.
         min_major_gap: Minimum seconds between selected major frames.
-        major_coverage_seconds: Maximum gap between baseline major frames.
+        major_coverage_ratio: Fraction of the frame budget reserved for even coverage.
+        motion_smoothing_seconds: Rolling window for smoothing per-frame motion scores.
+        tracker: Ultralytics tracker configuration used for tracking.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
@@ -98,9 +100,11 @@ class VideoSettings(_EnvSettings):
     device: str = "auto"
     analysis_fps: float = Field(default=30.0, gt=0)
     confidence: float = Field(default=0.25, gt=0, le=1)
-    max_major_frames: int = Field(default=20, gt=0)
-    min_major_gap: float = Field(default=0.2, ge=0)
-    major_coverage_seconds: float = Field(default=1.0, gt=0)
+    max_major_frames: int = Field(default=30, gt=0)
+    min_major_gap: float = Field(default=0.1, ge=0)
+    major_coverage_ratio: float = Field(default=0.25, gt=0, lt=1)
+    motion_smoothing_seconds: float = Field(default=0.25, ge=0)
+    tracker: str = "botsort.yaml"
 
 
 class IngestSettings(_EnvSettings):
