@@ -139,9 +139,6 @@ VIDEO_MODEL=data/models/yolo26s.pt
 VIDEO_DEVICE=auto
 VIDEO_ANALYSIS_FPS=30
 VIDEO_CONFIDENCE=0.25
-VIDEO_MAX_MAJOR_FRAMES=30
-VIDEO_MIN_MAJOR_GAP=0.1
-VIDEO_MAJOR_COVERAGE_RATIO=0.25
 VIDEO_MOTION_SMOOTHING_SECONDS=0.25
 VIDEO_TRACKER=botsort.yaml
 INGEST_CHUNK_SIZE=512
@@ -169,9 +166,11 @@ EVAL_BOOTSTRAP_SEED=0
 uv run rule-proof ask "Was there a foul on this play?" --clip data/clips/clip1.mp4
 ```
 
-Frames are selected with PySceneDetect shot cuts, Ultralytics BoT-SORT tracking
-with camera-motion compensation, and YOLO detections from clips up to 30s, then
-sent as timestamp-labeled images. Pass `--frames-dir data/frames/clip1` to keep
+Frames are selected with PySceneDetect shot cuts, Ultralytics GMC camera
+windows and BoT-SORT person tracks from clips up to 30s. Camera-compensated
+track motion and pairwise closing define activity bursts, and frames are sampled
+densely across those bursts, then sent as timestamp-labeled images. Pass
+`--frames-dir data/frames/clip1` to keep
 the selected frames for inspection; `data/` is gitignored. The verdict prompt
 tells the model to:
 - use only the clip facts and retrieved rulebook context,

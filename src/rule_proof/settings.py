@@ -86,11 +86,14 @@ class VideoSettings(_EnvSettings):
         device: Inference device, or ``"auto"`` to detect CUDA/MPS/CPU.
         analysis_fps: Target analysis FPS cap; lower-FPS sources use native FPS.
         confidence: Minimum detection confidence.
-        max_major_frames: Maximum number of selected major frames.
-        min_major_gap: Minimum seconds between selected major frames.
-        major_coverage_ratio: Fraction of the frame budget reserved for even coverage.
-        motion_smoothing_seconds: Rolling window for smoothing per-frame motion scores.
+        motion_smoothing_seconds: Sigma in seconds for Gaussian score smoothing.
         tracker: Ultralytics tracker configuration used for tracking.
+        activity_peak_prominence_fraction: Minimum peak prominence relative to the strongest peak.
+        activity_peak_min_gap_seconds: Minimum separation between activity peaks.
+        activity_burst_fraction: Fraction of a peak score used to bound its burst.
+        activity_selection_fps: Frame sampling rate inside selected activity bursts.
+        camera_min_run_seconds: Minimum duration for a camera-motion window.
+        camera_min_window_density: Minimum active-frame fraction inside a camera window.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
@@ -100,11 +103,14 @@ class VideoSettings(_EnvSettings):
     device: str = "auto"
     analysis_fps: float = Field(default=30.0, gt=0)
     confidence: float = Field(default=0.25, gt=0, le=1)
-    max_major_frames: int = Field(default=30, gt=0)
-    min_major_gap: float = Field(default=0.1, ge=0)
-    major_coverage_ratio: float = Field(default=0.25, gt=0, lt=1)
     motion_smoothing_seconds: float = Field(default=0.25, ge=0)
     tracker: str = "botsort.yaml"
+    activity_peak_prominence_fraction: float = Field(default=0.2, gt=0, le=1)
+    activity_peak_min_gap_seconds: float = Field(default=0.5, gt=0)
+    activity_burst_fraction: float = Field(default=0.7, gt=0, le=1)
+    activity_selection_fps: float = Field(default=10.0, gt=0)
+    camera_min_run_seconds: float = Field(default=0.3, gt=0)
+    camera_min_window_density: float = Field(default=0.5, gt=0, le=1)
 
 
 class IngestSettings(_EnvSettings):

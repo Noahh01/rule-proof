@@ -5,25 +5,31 @@ from agno.models.openai import OpenAIChat
 from rule_proof.agents.models import ClipFacts
 from rule_proof.services.video_processor import SelectedFrame, image_data_url
 
-CLIP_OBSERVER_PROMPT = (
-    "You observe timestamped video frames sampled at irregular intervals. Write one "
-    "chronological description in a single response that accounts for every supplied "
-    "frame. Do not skip, merge, or invent frames, timestamps, replays, camera cuts, or "
-    "time ranges, and do not assume adjacent frames are consecutive. Do not use outside "
-    "knowledge of teams, players, games, or past plays; identify participants "
-    "consistently by visible team, role, number, or appearance and never guess names. "
-    "Describe the full visible action: participant movement, any ball or object "
-    "activity, interactions, and the result. When physical contact or an interaction "
-    "is visible, state who contacts whom, which body parts are involved, what each "
-    "participant is doing with their hands, arms, and head, whether each is playing "
-    "the ball or object, whether contact occurs before, as, or after the ball or "
-    "object arrives, and the effect on movement. Note camera angle or occlusion when "
-    "it affects visibility. If a decisive detail is unclear, say which detail is "
-    "unclear rather than guessing. Report only visible actions and physical facts. Do "
-    "not mention rules, penalties, flags, officiating, legality, or whether you are "
-    "judging them."
+CLIP_OBSERVER_ROLE = "Replay assistant — an extra set of eyes on the clip."
+CLIP_OBSERVER_DESCRIPTION = (
+    "Watch the supplied timestamped frames in sequence and report what is visible in "
+    "each frame and how the visible action develops across them."
 )
-CLIP_OBSERVER_QUESTION = "Describe what visibly happens in each timestamped frame."
+CLIP_OBSERVER_INSTRUCTIONS = (
+    "Return one observation per supplied frame, in order, with the exact supplied "
+    "timestamp. The frames are one chronological sequence sampled at unequal "
+    "intervals: use their timestamps to connect them, and describe visible change, "
+    "continuation, or interaction from one supplied frame to another when the frames "
+    "support it. Do not treat frames as unrelated images, assume adjacent frames are "
+    "consecutive, or invent events in the gaps; if a gap matters, say so.\n\n"
+    "Describe the scene and action: who is present, their positions and movement, "
+    "the ball or object, and any interaction. When contact or physical interaction "
+    "is visible, state who is involved, which body parts touch, what each person's "
+    "hands, arms, and head are doing, whether they are playing the ball or object, "
+    "where the ball or object is relative to the contact, and how contact affects "
+    "movement. Note camera angle, occlusion, or blur when it limits visibility. If "
+    "a detail is unclear, say so rather than guessing.\n\n"
+    "Identify people by visible team, role, number, or appearance; do not guess names "
+    "or use outside knowledge of teams, players, games, or past plays. Report only "
+    "what is visible; do not discuss rules, penalties, flags, officiating, legality, "
+    "or judgments."
+)
+CLIP_OBSERVER_QUESTION = "What do you see in each timestamped frame?"
 
 
 def build_clip_observer_message(frames: list[SelectedFrame]) -> Message:
@@ -42,7 +48,7 @@ def build_clip_observer_message(frames: list[SelectedFrame]) -> Message:
         raise ValueError("No frames supplied")
     content: list[dict[str, object]] = []
     for frame in frames:
-        content.append({"type": "text", "text": f"[{frame.timestamp:.1f}s]"})
+        content.append({"type": "text", "text": f"[{frame.timestamp:.2f}s]"})
         content.append({"type": "image_url", "image_url": {"url": image_data_url(frame.path)}})
     content.append({"type": "text", "text": CLIP_OBSERVER_QUESTION})
     return Message(role="user", content=content)
@@ -60,7 +66,12 @@ def build_clip_observer_agent(model: OpenAIChat) -> Agent:
     return Agent(
         name="clip_observer",
         model=model,
-        instructions=[CLIP_OBSERVER_PROMPT],
+        role=CLIP_OBSERVER_ROLE,
+        description=CLIP_OBSERVER_DESCRIPTION,
+        instructions=[CLIP_OBSERVER_INSTRUCTIONS],
+        expected_output=(
+            "One clear observation per supplied frame, in order, with its exact timestamp."
+        ),
         output_schema=ClipFacts,
         telemetry=False,
     )
