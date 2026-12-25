@@ -101,7 +101,7 @@ class VideoSettings(_EnvSettings):
     confidence: float = Field(default=0.25, gt=0, le=1)
     motion_smoothing_seconds: float = Field(default=0.25, ge=0)
     tracker: str = "botsort.yaml"
-    activity_selection_fps: float = Field(default=5.0, gt=0)
+    activity_selection_fps: float = Field(default=15.0, gt=0)
     camera_min_run_seconds: float = Field(default=0.3, gt=0)
 
 
