@@ -12,10 +12,10 @@ CLIP_OBSERVER_DESCRIPTION = (
 )
 CLIP_OBSERVER_INSTRUCTIONS = (
     "Return one observation per supplied frame, in order, with the exact supplied "
-    "timestamp. The frames are one chronological sequence sampled at unequal "
-    "intervals: use their timestamps to connect them, and describe visible change, "
-    "continuation, or interaction from one supplied frame to another when the frames "
-    "support it. Do not treat frames as unrelated images, assume adjacent frames are "
+    "timestamp. The frames arrive in consecutive bursts at a regular interval within "
+    "each burst, with gaps between bursts: use their timestamps to connect them, and "
+    "describe visible change, continuation, or interaction from one supplied frame to "
+    "another when the frames support it. Do not assume frames across a gap are "
     "consecutive, or invent events in the gaps; if a gap matters, say so.\n\n"
     "Describe the scene and action: who is present, their positions and movement, "
     "the ball or object, and any interaction. When contact or physical interaction "

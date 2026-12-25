@@ -181,7 +181,7 @@ def test_frame_activity_measures_pairwise_closing() -> None:
     motion, closing = _frame_activity(frame, previous, {(0, 1): 1.0, (0, 2): 1.0})
 
     assert motion == pytest.approx(0.5)
-    assert closing == pytest.approx(0.5)
+    assert closing == pytest.approx(0.25)
 
 
 def test_track_weights_downweights_short_tracks() -> None:

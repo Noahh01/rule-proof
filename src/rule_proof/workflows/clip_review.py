@@ -68,6 +68,7 @@ class ClipReviewService:
         validation_errors: list[str] = []
 
         def prepare_plan_input(step_input: StepInput) -> StepOutput:
+            """Format observed facts and the user question for the query planner."""
             observed = step_input.get_step_content("observe_clip")
             if not isinstance(observed, ClipFacts):
                 raise RuntimeError("Observed clip facts are invalid")
@@ -79,6 +80,7 @@ class ClipReviewService:
             return StepOutput(content=f"CLIP FACTS:\n{facts}\n\nUSER QUESTION:\n{question}")
 
         def retrieve(step_input: StepInput) -> StepOutput:
+            """Retrieve rulebook context and build the verdict prompt."""
             observed = step_input.get_step_content("observe_clip")
             if not isinstance(observed, ClipFacts):
                 raise RuntimeError("Observed clip facts are invalid")

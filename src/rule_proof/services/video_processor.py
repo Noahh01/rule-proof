@@ -24,7 +24,7 @@ class VideoProcessingError(RuntimeError):
     """Raised when a video cannot be processed."""
 
 
-_PERSON_CLASS = 0
+_PERSON_CLASS = 0  # COCO class id for person.
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +346,7 @@ def _frame_activity(
     previous: dict[int, _TrackState],
     weights: dict[tuple[int, int], float],
 ) -> tuple[float, float]:
-    """Return camera-compensated track motion and pairwise closing for one frame."""
+    """Return camera-compensated track motion and per-track pairwise closing."""
     width, height = frame.width, frame.height
     warp = frame.camera.warp
     current: dict[int, tuple[_TrackState, float]] = {}
@@ -394,6 +394,8 @@ def _frame_activity(
             )
             if previous_distance < 2.5:
                 closing += max(0.0, previous_distance - distance) * weight_a * weight_b
+    # Average per tracked person so sideline crowds cannot dominate the score.
+    closing = closing / max(1, len(current))
     return motion, closing
 
 
@@ -581,7 +583,7 @@ def select_major_frames(
 
     Camera motion shortlists candidate frames (or passes all frames for static
     clips). Persistent person tracks are scored by camera-compensated motion and
-    pairwise closing; the resulting activity peaks define bursts, and frames are
+    per-track pairwise closing; the resulting activity peaks define bursts, and frames are
     sampled densely across those bursts instead of spreading over the whole clip.
 
     Args:

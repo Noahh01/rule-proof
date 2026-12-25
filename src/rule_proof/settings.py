@@ -108,7 +108,7 @@ class VideoSettings(_EnvSettings):
     activity_peak_prominence_fraction: float = Field(default=0.2, gt=0, le=1)
     activity_peak_min_gap_seconds: float = Field(default=0.5, gt=0)
     activity_burst_fraction: float = Field(default=0.7, gt=0, le=1)
-    activity_selection_fps: float = Field(default=10.0, gt=0)
+    activity_selection_fps: float = Field(default=5.0, gt=0)
     camera_min_run_seconds: float = Field(default=0.3, gt=0)
     camera_min_window_density: float = Field(default=0.5, gt=0, le=1)
 
