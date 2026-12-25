@@ -10,7 +10,7 @@ from rule_proof.agents.clip_observer import (
     build_clip_observer_message,
 )
 from rule_proof.agents.clip_verdict import build_clip_verdict_prompt
-from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict, FrameObservation
+from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
@@ -68,30 +68,13 @@ def test_build_observer_message_rejects_empty_frames() -> None:
         build_clip_observer_message([])
 
 
-def test_frame_observation_rejects_empty_observation() -> None:
+def test_clip_facts_rejects_empty_facts() -> None:
     with pytest.raises(ValidationError, match="must not be empty"):
-        FrameObservation(timestamp=0.0, observation="  ")
+        ClipFacts(facts="  ")
 
 
-def test_clip_facts_rejects_non_chronological_frames() -> None:
-    with pytest.raises(ValidationError, match="chronological order"):
-        ClipFacts(
-            frames=[
-                FrameObservation(timestamp=1.0, observation="later"),
-                FrameObservation(timestamp=0.5, observation="earlier"),
-            ]
-        )
-
-
-def test_clip_facts_renders_timestamped_frames() -> None:
-    facts = ClipFacts(
-        frames=[
-            FrameObservation(timestamp=0.0, observation="line up"),
-            FrameObservation(timestamp=2.43, observation="snap"),
-        ]
-    )
-
-    assert facts.render() == "[0.00s] line up\n[2.43s] snap"
+def test_clip_facts_strips_facts() -> None:
+    assert ClipFacts(facts="  line up, then snap  ").facts == "line up, then snap"
 
 
 def test_clip_rule_queries_rejects_more_than_three_queries() -> None:
@@ -291,7 +274,7 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         dependencies.append(getattr(run_context, "dependencies", None))
         if name == "clip_observer":
             return SimpleNamespace(
-                content=ClipFacts(frames=[FrameObservation(timestamp=0.0, observation="facts")]),
+                content=ClipFacts(facts="facts"),
                 messages=[],
             )
         if name == "clip_query_planner":
@@ -316,79 +299,9 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     ]
     assert isinstance(agent_inputs[0], Message)
     assert isinstance(agent_inputs[1], str)
-    assert "CLIP FACTS:\n[0.00s] facts" in agent_inputs[1]
+    assert "CLIP FACTS:\nfacts" in agent_inputs[1]
     assert "USER QUESTION:\nquestion" in agent_inputs[1]
     assert isinstance(agent_inputs[2], str)
-    assert "CLIP FACTS:\n[0.00s] facts" in agent_inputs[2]
+    assert "CLIP FACTS:\nfacts" in agent_inputs[2]
     assert "USER QUESTION:\nquestion" in agent_inputs[2]
     assert dependencies == [None, None, None]
-
-
-def test_review_clip_accepts_missing_frame_timestamps(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    first = tmp_path / "frame_000001.jpg"
-    second = tmp_path / "frame_000002.jpg"
-    first.write_bytes(b"a")
-    second.write_bytes(b"b")
-    settings = Settings(
-        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="observer/model"),
-        video=VideoSettings(_env_file=None),
-    )
-    agent_inputs: list[object] = []
-
-    def fake_run(self: object, *, input: object, **kwargs: object) -> SimpleNamespace:
-        name = getattr(self, "name", "")
-        agent_inputs.append(input)
-        if name == "clip_observer":
-            return SimpleNamespace(
-                content=ClipFacts(frames=[FrameObservation(timestamp=0.0, observation="facts")]),
-                messages=[],
-            )
-        if name == "clip_query_planner":
-            return SimpleNamespace(content=ClipRuleQueries(queries=["query"]), messages=[])
-        if name == "clip_verdict":
-            return SimpleNamespace(
-                content=ClipVerdict(verdict="Penalty", reason="reason"),
-                messages=[],
-            )
-        raise AssertionError(f"unexpected agent: {name}")
-
-    monkeypatch.setattr("agno.agent.Agent.run", fake_run)
-    monkeypatch.setattr(RetrievalService, "retrieve", lambda self, queries: [_hit()])
-
-    verdict = ClipReviewService(settings).review(
-        "question",
-        [SelectedFrame(0, 0.0, first), SelectedFrame(1, 0.2, second)],
-    )
-
-    assert verdict == ClipVerdict(verdict="Penalty", reason="reason")
-    assert isinstance(agent_inputs[1], str)
-    assert "CLIP FACTS:\n[0.00s] facts\n\nUSER QUESTION:\nquestion" in agent_inputs[1]
-
-
-def test_review_clip_rejects_unknown_frame_timestamps(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    frame = tmp_path / "frame_000001.jpg"
-    frame.write_bytes(b"a")
-    settings = Settings(
-        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="observer/model"),
-        video=VideoSettings(_env_file=None),
-    )
-
-    def fake_run(self: object, *, input: object, **kwargs: object) -> SimpleNamespace:
-        name = getattr(self, "name", "")
-        if name == "clip_observer":
-            return SimpleNamespace(
-                content=ClipFacts(frames=[FrameObservation(timestamp=1.0, observation="facts")]),
-                messages=[],
-            )
-        raise AssertionError(f"unexpected agent: {name}")
-
-    monkeypatch.setattr("agno.agent.Agent.run", fake_run)
-
-    with pytest.raises(RuntimeError, match="timestamps not supplied"):
-        ClipReviewService(settings).review("question", [SelectedFrame(0, 0.0, frame)])

@@ -1,41 +1,20 @@
-from itertools import pairwise
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 
-class FrameObservation(BaseModel):
-    """Visible facts for one supplied clip frame."""
-
-    timestamp: float = Field(ge=0)
-    observation: str
-
-    @field_validator("observation")
-    @classmethod
-    def _require_nonempty_observation(cls, value: str) -> str:
-        observation = value.strip()
-        if not observation:
-            raise ValueError("frame observation must not be empty")
-        return observation
-
-
 class ClipFacts(BaseModel):
     """Visible clip facts observed before rulebook lookup."""
 
-    frames: list[FrameObservation] = Field(min_length=1)
+    facts: str
 
-    @field_validator("frames")
+    @field_validator("facts")
     @classmethod
-    def _require_chronological_frames(
-        cls, frames: list[FrameObservation]
-    ) -> list[FrameObservation]:
-        if any(current.timestamp <= previous.timestamp for previous, current in pairwise(frames)):
-            raise ValueError("frame observations must be in chronological order")
-        return frames
-
-    def render(self) -> str:
-        """Render frame observations as timestamped lines."""
-        return "\n".join(f"[{item.timestamp:.2f}s] {item.observation}" for item in self.frames)
+    def _require_nonempty_facts(cls, value: str) -> str:
+        facts = value.strip()
+        if not facts:
+            raise ValueError("clip facts must not be empty")
+        return facts
 
 
 class ClipRuleQueries(BaseModel):
