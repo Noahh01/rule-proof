@@ -25,6 +25,10 @@ class VideoProcessingError(RuntimeError):
 
 
 _PERSON_CLASS = 0  # COCO class id for person.
+_PEAK_PROMINENCE_FRACTION = 0.2
+_PEAK_MIN_GAP_SECONDS = 0.5
+_BURST_FRACTION = 0.7
+_CAMERA_MIN_WINDOW_DENSITY = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -504,17 +508,14 @@ def _select_indices(
     )
     kept: list[int] = []
     for index, prominence in ranked:
-        if prominence < settings.activity_peak_prominence_fraction * max_prominence:
+        if prominence < _PEAK_PROMINENCE_FRACTION * max_prominence:
             continue
-        if any(
-            abs(times[index] - times[other]) < settings.activity_peak_min_gap_seconds
-            for other in kept
-        ):
+        if any(abs(times[index] - times[other]) < _PEAK_MIN_GAP_SECONDS for other in kept):
             continue
         kept.append(index)
     bursts: list[tuple[int, int]] = []
     for peak_index in sorted(kept):
-        threshold = settings.activity_burst_fraction * float(signal[peak_index])
+        threshold = _BURST_FRACTION * float(signal[peak_index])
         low = peak_index
         while low > 0 and signal[low - 1] >= threshold:
             low -= 1
@@ -605,7 +606,7 @@ def select_major_frames(
         for frame in shortlist_camera_frames(
             [frame.camera for frame in frames],
             min_run_seconds=settings.camera_min_run_seconds,
-            min_active_density=settings.camera_min_window_density,
+            min_active_density=_CAMERA_MIN_WINDOW_DENSITY,
         )
     }
     candidates = [frame for frame in frames if frame.camera.index in candidate_indices]

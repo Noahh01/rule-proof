@@ -226,7 +226,6 @@ def test_select_indices_samples_activity_burst() -> None:
     settings = VideoSettings(
         _env_file=None,  # type: ignore[arg-type]
         motion_smoothing_seconds=0.0,
-        activity_burst_fraction=0.7,
         activity_selection_fps=10.0,
     )
 
@@ -277,7 +276,6 @@ def test_select_major_frames_saves_burst_frames(
     settings = VideoSettings(
         _env_file=None,  # type: ignore[arg-type]
         motion_smoothing_seconds=0.0,
-        activity_burst_fraction=0.7,
         activity_selection_fps=10.0,
     )
     monkeypatch.setattr(video_processor, "_analyse_frames", lambda *args: frames)
