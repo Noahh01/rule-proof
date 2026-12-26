@@ -11,6 +11,7 @@ class ClipFacts(BaseModel):
     @field_validator("facts")
     @classmethod
     def _require_nonempty_facts(cls, value: str) -> str:
+        """Strip and validate non-empty clip facts."""
         facts = value.strip()
         if not facts:
             raise ValueError("clip facts must not be empty")
@@ -25,6 +26,7 @@ class ClipRuleQueries(BaseModel):
     @field_validator("queries")
     @classmethod
     def _normalize_queries(cls, values: list[str]) -> list[str]:
+        """Strip, deduplicate, and validate search queries."""
         queries = list(dict.fromkeys(value.strip() for value in values if value.strip()))
         if not queries:
             raise ValueError("at least one non-empty query is required")

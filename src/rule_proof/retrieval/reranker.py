@@ -7,6 +7,7 @@ from sentence_transformers import CrossEncoder
 
 @lru_cache(maxsize=4)
 def _load_model(model_id: str) -> CrossEncoder:
+    """Return a cached reranker model for a model ID."""
     return CrossEncoder(model_id, model_kwargs={"dtype": "auto"})
 
 

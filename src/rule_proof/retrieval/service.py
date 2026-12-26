@@ -34,16 +34,19 @@ class RetrievalService:
         self._db: lancedb.DBConnection | None = None
 
     def _connection(self) -> lancedb.DBConnection:
+        """Return a lazily opened LanceDB connection."""
         if self._db is None:
             self._db = lancedb.connect(self._settings.db_path)
         return self._db
 
     def _get_embedder(self) -> Embedder:
+        """Return the lazily loaded embedder."""
         if self._embedder is None:
             self._embedder = Embedder.load(self._settings.embedding_model)
         return self._embedder
 
     def _get_reranker(self) -> Reranker:
+        """Return the lazily loaded reranker."""
         if self._reranker is None:
             self._reranker = Reranker.load(self._settings.reranker_model)
         return self._reranker
@@ -85,6 +88,7 @@ class RetrievalService:
         candidate_limit: int,
         neighbor_hits: int,
     ) -> list[SearchHit]:
+        """Search, rerank, and optionally expand neighbors for one question."""
         candidates = self.search(question, limit=max(candidate_limit, limit))
         if not candidates:
             return []

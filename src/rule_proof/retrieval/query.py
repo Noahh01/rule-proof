@@ -35,6 +35,7 @@ class SearchHit:
 
 
 def _table(db: lancedb.DBConnection) -> Table:
+    """Open the chunks table or raise if ingest has not run."""
     if TABLE_NAME not in db.list_tables().tables:
         raise ValueError(f"No {TABLE_NAME!r} table in database; run ingest first.")
     return db.open_table(TABLE_NAME)

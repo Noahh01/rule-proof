@@ -35,6 +35,7 @@ app = typer.Typer(add_completion=False)
 
 
 def _settings(**sections: dict[str, object]) -> Settings:
+    """Build settings with non-None CLI section overrides."""
     overrides = {
         name: {key: value for key, value in values.items() if value is not None}
         for name, values in sections.items()

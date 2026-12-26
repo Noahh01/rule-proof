@@ -7,6 +7,8 @@ DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 class _EnvSettings(BaseSettings):
+    """Base settings that load `.env` files."""
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
