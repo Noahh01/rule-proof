@@ -1,0 +1,50 @@
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "none"
+showErrorLinks = false
+
+[server]
+showEmailPrompt = false
+runOnSave = true
+enableStaticServing = true
+
+[[theme.fontFaces]]
+family = "Geist"
+url = "app/static/fonts/Geist-Variable.woff2"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Geist Mono"
+url = "app/static/fonts/GeistMono-Variable.woff2"
+style = "normal"
+
+[theme]
+base = "dark"
+primaryColor = "#2F6FED"
+backgroundColor = "#0A1322"
+secondaryBackgroundColor = "#111C2E"
+textColor = "#EDF2F7"
+linkColor = "#6FB6FF"
+linkUnderline = false
+codeTextColor = "#EDF2F7"
+codeBackgroundColor = "#0E1828"
+borderColor = "#223149"
+showWidgetBorder = true
+font = "Geist, sans-serif"
+headingFont = "Geist, sans-serif"
+codeFont = "Geist Mono, monospace"
+baseFontSize = 16
+baseFontWeight = 400
+baseRadius = "0.65rem"
+buttonRadius = "0.55rem"
+paddingTop = "1.5rem"
+paddingBottom = "3rem"
+headingFontSizes = ["2.5rem", "1.85rem", "1.45rem", "1.25rem", "1.1rem", "1rem"]
+headingFontWeights = [800, 750, 700, 650, 600, 600]
+redColor = "#FF6B6B"
+orangeColor = "#FF9F5A"
+yellowColor = "#FBBF24"
+greenColor = "#4ADE80"
+blueColor = "#6FB6FF"
+violetColor = "#A78BFA"
+grayColor = "#8FA1B8"
