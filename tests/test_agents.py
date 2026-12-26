@@ -1,6 +1,8 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import cv2
+import numpy as np
 import pytest
 from agno.models.message import Message
 from pydantic import SecretStr, ValidationError
@@ -40,11 +42,17 @@ def _hit(chunk_id: str = "chunk-1", page: int = 33, score: float = 0.5) -> Searc
     )
 
 
+def _write_jpeg(path: Path, value: int = 0) -> None:
+    ok, encoded = cv2.imencode(".jpg", np.full((4, 4, 3), value, dtype=np.uint8))
+    assert ok
+    path.write_bytes(encoded.tobytes())
+
+
 def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> None:
     first = tmp_path / "frame_000001.jpg"
     second = tmp_path / "frame_000002.jpg"
-    first.write_bytes(b"a")
-    second.write_bytes(b"b")
+    _write_jpeg(first, 1)
+    _write_jpeg(second, 2)
 
     message = build_clip_observer_message(
         [SelectedFrame(0, 0.0, first), SelectedFrame(1, 0.2, second)]
@@ -55,10 +63,8 @@ def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> N
     content = message.content
     assert isinstance(content, list)
     assert content[0] == {"type": "text", "text": "[0.00s]"}
-    assert content[1] == {
-        "type": "image_url",
-        "image_url": {"url": "data:image/jpeg;base64,YQ=="},
-    }
+    assert content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
     assert content[2] == {"type": "text", "text": "[0.20s]"}
     assert content[-1] == {"type": "text", "text": CLIP_OBSERVER_QUESTION}
 
@@ -136,7 +142,7 @@ def test_chat_model_service_uses_settings_and_sampling() -> None:
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
     assert model.top_p == 0.95
-    assert model.extra_body == {"reasoning_effort": "low"}
+    assert model.extra_body == {"reasoning_effort": "max"}
 
 
 def test_chat_model_service_applies_temperature_override() -> None:
@@ -151,7 +157,7 @@ def test_chat_model_service_applies_temperature_override() -> None:
 
     assert model.temperature == 0.6
     assert model.top_p == 0.95
-    assert model.extra_body == {"reasoning_effort": "low"}
+    assert model.extra_body == {"reasoning_effort": "max"}
 
 
 def test_llm_settings_define_sampling_defaults() -> None:
@@ -161,7 +167,7 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.query_temperature == 0.3
     assert settings.verdict_temperature == 0.2
     assert settings.top_p == 0.95
-    assert settings.extra_body == {"reasoning_effort": "low"}
+    assert settings.extra_body == {"reasoning_effort": "max"}
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
@@ -250,7 +256,7 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     frame = tmp_path / "frame_000001.jpg"
-    frame.write_bytes(b"jpg")
+    _write_jpeg(frame)
     settings = Settings(
         llm=LLMSettings(
             _env_file=None,

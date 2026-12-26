@@ -84,7 +84,10 @@ class ClipReviewService:
             ],
             telemetry=False,
         )
-        input_message = build_clip_observer_message(frames)
+        input_message = build_clip_observer_message(
+            frames,
+            max_width=self._settings.video.observer_image_max_width,
+        )
         result = workflow.run(input=input_message)
         if not isinstance(result.content, ClipVerdict):
             raise RuntimeError("Clip verdict workflow returned invalid output")

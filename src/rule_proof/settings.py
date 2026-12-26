@@ -38,7 +38,7 @@ class LLMSettings(_EnvSettings):
     verdict_temperature: float = Field(default=0.2, ge=0)
     top_p: float = Field(default=0.95, gt=0, le=1)
     extra_body: dict[str, str | float | int] = Field(
-        default_factory=lambda: {"reasoning_effort": "low"}
+        default_factory=lambda: {"reasoning_effort": "max"}
     )
 
     def require_api_key(self) -> str:
@@ -82,27 +82,17 @@ class VideoSettings(_EnvSettings):
 
     Attributes:
         max_seconds: Maximum clip duration to process.
-        model: YOLO detection model path or name.
-        device: Inference device, or ``"auto"`` to detect CUDA/MPS/CPU.
         analysis_fps: Target analysis FPS cap; lower-FPS sources use native FPS.
-        confidence: Minimum detection confidence.
-        motion_smoothing_seconds: Sigma in seconds for Gaussian score smoothing.
-        tracker: Ultralytics tracker configuration used for tracking.
-        activity_selection_fps: Frame sampling rate inside selected activity bursts.
-        camera_min_run_seconds: Minimum duration for a camera-motion window.
+        selection_fps: Steady frame sampling rate across the clip.
+        observer_image_max_width: Maximum width in pixels for observer images.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
 
     max_seconds: float = Field(default=30.0, gt=0)
-    model: str = "data/models/yolo26s.pt"
-    device: str = "auto"
     analysis_fps: float = Field(default=30.0, gt=0)
-    confidence: float = Field(default=0.25, gt=0, le=1)
-    motion_smoothing_seconds: float = Field(default=0.25, ge=0)
-    tracker: str = "botsort.yaml"
-    activity_selection_fps: float = Field(default=15.0, gt=0)
-    camera_min_run_seconds: float = Field(default=0.3, gt=0)
+    selection_fps: float = Field(default=10.0, gt=0)
+    observer_image_max_width: int = Field(default=768, gt=0)
 
 
 class IngestSettings(_EnvSettings):
