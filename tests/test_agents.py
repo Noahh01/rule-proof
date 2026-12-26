@@ -29,14 +29,21 @@ from rule_proof.settings import (
 from rule_proof.workflows.clip_review import ClipReviewService
 
 
-def _hit(chunk_id: str = "chunk-1", page: int = 33, score: float = 0.5) -> SearchHit:
+def _hit(
+    chunk_id: int = 1,
+    page: int = 33,
+    score: float = 0.5,
+    *,
+    doc_id: str = "doc",
+) -> SearchHit:
     return SearchHit(
         chunk_id=chunk_id,
-        doc_id="doc",
-        chunk_index=0,
+        doc_id=doc_id,
         page_start=page,
         page_end=page,
+        title="NFL Rulebook",
         source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
         text="rule text",
         relevance_score=score,
     )
@@ -108,10 +115,10 @@ def test_clip_rule_queries_rejects_empty_queries() -> None:
         ClipRuleQueries(queries=["  "])
 
 
-def test_format_context_includes_source_pages_and_chunk_id() -> None:
+def test_format_context_includes_title_and_pages() -> None:
     context = format_context([_hit()])
 
-    assert "[doc.pdf p. 33 | chunk-1]" in context
+    assert "[NFL Rulebook p. 33]" in context
     assert "rule text" in context
 
 
@@ -119,7 +126,7 @@ def test_build_clip_verdict_prompt_uses_context_and_question() -> None:
     prompt = build_clip_verdict_prompt("facts", "question", [_hit()])
 
     assert "CLIP FACTS:\nfacts" in prompt
-    assert "[doc.pdf p. 33 | chunk-1]" in prompt
+    assert "[NFL Rulebook p. 33]" in prompt
     assert "USER QUESTION:\nquestion" in prompt
 
 
@@ -202,12 +209,18 @@ def test_chat_model_service_requires_api_key() -> None:
 
 
 def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
-    first = [_hit("a", score=0.9), _hit("b", score=0.8)]
-    second = [_hit("b", score=0.7), _hit("c", score=0.6)]
+    first = [_hit(0, score=0.9), _hit(1, score=0.8)]
+    second = [_hit(1, score=0.7), _hit(2, score=0.6)]
 
     merged = merge_query_hits([first, second])
 
-    assert [hit.chunk_id for hit in merged] == ["b", "a", "c"]
+    assert [hit.chunk_id for hit in merged] == [1, 0, 2]
+
+
+def test_merge_query_hits_keeps_same_chunk_id_from_different_documents() -> None:
+    merged = merge_query_hits([[_hit(0)], [_hit(0, doc_id="other")]])
+
+    assert [(hit.doc_id, hit.chunk_id) for hit in merged] == [("doc", 0), ("other", 0)]
 
 
 def test_retrieval_service_retrieves_each_query_and_expands(
@@ -222,7 +235,7 @@ def test_retrieval_service_retrieves_each_query_and_expands(
         **kwargs: object,
     ) -> list[SearchHit]:
         calls.append(query)
-        return [_hit(f"hit-{len(calls)}", page=33)]
+        return [_hit(len(calls), page=33)]
 
     monkeypatch.setattr(RetrievalService, "_query", fake_query)
     monkeypatch.setattr(
@@ -234,7 +247,7 @@ def test_retrieval_service_retrieves_each_query_and_expands(
     hits = service.retrieve(["query one", "query two"])
 
     assert calls == ["query one", "query two"]
-    assert [hit.chunk_id for hit in hits] == ["hit-1", "hit-2"]
+    assert [hit.chunk_id for hit in hits] == [1, 2]
 
 
 def test_retrieval_service_raises_when_empty(

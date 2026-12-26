@@ -24,6 +24,4 @@ def format_context(hits: list[SearchHit]) -> str:
     Returns:
         Context chunks separated by blank lines with source and page labels.
     """
-    return "\n\n".join(
-        f"[{hit.source_file} {_page_range(hit)} | {hit.chunk_id}]\n{hit.text}" for hit in hits
-    )
+    return "\n\n".join(f"[{hit.title} {_page_range(hit)}]\n{hit.text}" for hit in hits)

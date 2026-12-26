@@ -65,9 +65,9 @@ Ingest:
 | 1 | Extract pages | `pypdf` reads each page's text layer | Generic, no league-specific parser; scans need OCR later |
 | 2 | Join pages | One text stream plus each page's character range | Chunking is uniform and independent of page breaks |
 | 3 | Chunk globally | `RecursiveChunker`, Harrier tokenizer, ≤512 tokens, prefers paragraph/sentence boundaries | Consistent size; budget matches the embedder; 512 is a baseline |
-| 4 | Save metadata | `chunk_index`, `page_start`, `page_end` | Citations map to pages; `chunk_index` enables neighbors |
+| 4 | Save metadata | `documents` row (`doc_id`, source path, hash, page count) + chunk `chunk_id`, `page_start`, `page_end` | Full provenance; page ranges map citations; chunk IDs enable neighbors |
 | 5 | Embed chunks | Harrier, normalized 1024-d vectors from raw text | Semantic search via cosine similarity; query prefix reserved for queries |
-| 6 | Store | `data/lancedb` table `chunks` + FTS (BM25) index | One local store for text, vectors, metadata; ingest overwrites the table |
+| 6 | Store | `data/lancedb` tables `documents` and `chunks` + FTS (BM25) index | One local store for document provenance, text, and vectors; ingest overwrites both tables |
 
 Query:
 
@@ -272,7 +272,7 @@ stays about retrieval ordering.
 | Piece | Helps with |
 |---|---|
 | Global recursive chunking | consistent token-sized chunks without page-edge cuts |
-| Page ranges + `chunk_index` | citations, neighbor lookup, document ordering |
+| Page ranges + `chunk_id` | citations, neighbor lookup, document ordering |
 | Harrier embeddings | semantic/paraphrase retrieval |
 | BM25 FTS | exact and rare keyword matches |
 | RRF | combining two incomparable ranked lists cheaply |
@@ -310,7 +310,7 @@ Place source PDFs under `data/` (gitignored).
 
 ```bash
 # Ingest a rulebook PDF
-uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf
+uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf --title "2026 NFL Rulebook"
 
 # Search: rerank 20 candidates, keep top 5, expand neighbors of top 2
 uv run rule-proof query "hip-drop tackle" --candidates 20 --limit 5 --neighbor-hits 2

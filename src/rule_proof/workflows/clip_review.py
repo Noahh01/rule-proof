@@ -1,3 +1,5 @@
+from typing import cast
+
 from agno.workflow import Step, StepInput, StepOutput, Workflow
 
 from rule_proof.agents.clip_observer import (
@@ -48,28 +50,19 @@ class ClipReviewService:
 
         Returns:
             Structured penalty verdict and supporting reason.
-
-        Raises:
-            RuntimeError: If a workflow step returns invalid output.
         """
 
         def prepare_plan_input(step_input: StepInput) -> StepOutput:
             """Format observed facts and the user question for the query planner."""
-            observed = step_input.get_step_content("observe_clip")
-            if not isinstance(observed, ClipFacts):
-                raise RuntimeError("Observed clip facts are invalid")
+            observed = cast(ClipFacts, step_input.get_step_content("observe_clip"))
             return StepOutput(
                 content=f"CLIP FACTS:\n{observed.facts}\n\nUSER QUESTION:\n{question}"
             )
 
         def retrieve(step_input: StepInput) -> StepOutput:
             """Retrieve rulebook context and build the verdict prompt."""
-            observed = step_input.get_step_content("observe_clip")
-            if not isinstance(observed, ClipFacts):
-                raise RuntimeError("Observed clip facts are invalid")
-            plan_output = step_input.previous_step_content
-            if not isinstance(plan_output, ClipRuleQueries):
-                raise RuntimeError("Planned rule queries are invalid")
+            observed = cast(ClipFacts, step_input.get_step_content("observe_clip"))
+            plan_output = cast(ClipRuleQueries, step_input.previous_step_content)
             hits = self._retrieval.retrieve(plan_output.queries)
             return StepOutput(content=build_clip_verdict_prompt(observed.facts, question, hits))
 
@@ -89,6 +82,4 @@ class ClipReviewService:
             max_width=self._settings.video.observer_image_max_width,
         )
         result = workflow.run(input=input_message)
-        if not isinstance(result.content, ClipVerdict):
-            raise RuntimeError("Clip verdict workflow returned invalid output")
-        return result.content
+        return cast(ClipVerdict, result.content)

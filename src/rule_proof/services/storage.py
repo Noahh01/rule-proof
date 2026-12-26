@@ -9,28 +9,47 @@ from pydantic import BaseModel, Field, model_validator
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 
 TABLE_NAME = "chunks"
+DOCUMENTS_TABLE = "documents"
+
+
+class DocumentRecord(BaseModel):
+    """A source document row in the LanceDB documents table.
+
+    Attributes:
+        doc_id: Unique document identifier.
+        title: Human-readable document title.
+        source_file: Original source file name.
+        source_path: Resolved path to the source file.
+        sha256: SHA-256 digest of the source file.
+        page_count: Number of pages in the source document.
+        ingested_at: UTC ISO-8601 ingestion timestamp.
+    """
+
+    doc_id: str
+    title: str
+    source_file: str
+    source_path: str
+    sha256: str
+    page_count: int = Field(ge=1)
+    ingested_at: str
 
 
 class ChunkRecord(BaseModel):
     """A row in the LanceDB chunks table.
 
     Attributes:
-        chunk_id: Unique chunk identifier.
-        doc_id: Source document identifier.
-        chunk_index: Zero-based position of the chunk within its document.
+        chunk_id: Unique chunk identifier within its document.
+        doc_id: Identifier of the source document.
         page_start: One-based page where the chunk starts.
         page_end: One-based page where the chunk ends.
-        source_file: Original source file name.
         text: Chunk text.
         vector: Normalized embedding vector.
     """
 
-    chunk_id: str
+    chunk_id: int = Field(ge=0)
     doc_id: str
-    chunk_index: int = Field(ge=0)
     page_start: int = Field(ge=1)
     page_end: int = Field(ge=1)
-    source_file: str
     text: str
     vector: list[float] = Field(min_length=VECTOR_DIM, max_length=VECTOR_DIM)
 
@@ -42,6 +61,25 @@ class ChunkRecord(BaseModel):
         return self
 
 
+def documents_schema() -> pa.Schema:
+    """Return the Arrow schema for the documents table.
+
+    Returns:
+        Schema for source document metadata.
+    """
+    return pa.schema(
+        [
+            pa.field("doc_id", pa.string(), nullable=False),
+            pa.field("title", pa.string(), nullable=False),
+            pa.field("source_file", pa.string(), nullable=False),
+            pa.field("source_path", pa.string(), nullable=False),
+            pa.field("sha256", pa.string(), nullable=False),
+            pa.field("page_count", pa.int32(), nullable=False),
+            pa.field("ingested_at", pa.string(), nullable=False),
+        ]
+    )
+
+
 def chunks_schema() -> pa.Schema:
     """Return the Arrow schema for the chunks table.
 
@@ -50,16 +88,26 @@ def chunks_schema() -> pa.Schema:
     """
     return pa.schema(
         [
-            pa.field("chunk_id", pa.string(), nullable=False),
+            pa.field("chunk_id", pa.int32(), nullable=False),
             pa.field("doc_id", pa.string(), nullable=False),
-            pa.field("chunk_index", pa.int32(), nullable=False),
             pa.field("page_start", pa.int32(), nullable=False),
             pa.field("page_end", pa.int32(), nullable=False),
-            pa.field("source_file", pa.string(), nullable=False),
             pa.field("text", pa.string(), nullable=False),
             pa.field("vector", pa.list_(pa.float32(), VECTOR_DIM), nullable=False),
         ]
     )
+
+
+def write_documents(db_path: Path, records: list[DocumentRecord]) -> None:
+    """Create or overwrite the documents table in LanceDB.
+
+    Args:
+        db_path: Local LanceDB directory.
+        records: Source document records to write.
+    """
+    db = lancedb.connect(db_path)
+    rows = [record.model_dump() for record in records]
+    db.create_table(DOCUMENTS_TABLE, data=rows, schema=documents_schema(), mode="overwrite")
 
 
 def write_chunks(db_path: Path, records: list[ChunkRecord]) -> None:

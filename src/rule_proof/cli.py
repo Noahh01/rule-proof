@@ -66,6 +66,7 @@ def ingest(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
     db: Annotated[Path | None, typer.Option(help="LanceDB directory.")] = None,
     chunk_size: Annotated[int | None, typer.Option(help="Maximum tokens per chunk.")] = None,
+    title: Annotated[str | None, typer.Option(help="Human-readable document title.")] = None,
 ) -> None:
     """Ingest a PDF into the local LanceDB store.
 
@@ -73,12 +74,13 @@ def ingest(
         pdf: Source PDF path.
         db: LanceDB directory.
         chunk_size: Maximum tokens per chunk.
+        title: Human-readable document title.
     """
     config = _settings(
         retrieval={"db_path": db},
         ingest={"chunk_size": chunk_size},
     )
-    count = ingest_pdf(pdf, config)
+    count = ingest_pdf(pdf, config, title=title)
     typer.echo(f"Ingested {count} chunks into {config.retrieval.db_path}")
 
 
@@ -148,7 +150,7 @@ def _render_results(hits: list[SearchHit], width: int) -> str:
         relevance = "neighbor" if hit.is_neighbor else f"{hit.relevance_score:.4f}"
         table.add_row(
             str(index),
-            hit.chunk_id,
+            str(hit.chunk_id),
             hit.source_file,
             _page_range(hit),
             relevance,
@@ -158,7 +160,7 @@ def _render_results(hits: list[SearchHit], width: int) -> str:
         marker = " [neighbor]" if hit.is_neighbor else ""
         console.print()
         console.print(
-            f"[bold cyan]{index}. {escape(hit.chunk_id)}[/] "
+            f"[bold cyan]{index}. {hit.chunk_id}[/] "
             f"[dim]({escape(hit.source_file)}){escape(marker)}[/]"
         )
         console.print(_format_text(hit.text, width))

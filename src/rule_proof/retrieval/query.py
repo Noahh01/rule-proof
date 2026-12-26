@@ -4,7 +4,7 @@ import lancedb
 from lancedb.rerankers import RRFReranker
 from lancedb.table import Table
 
-from rule_proof.services.storage import TABLE_NAME
+from rule_proof.services.storage import DOCUMENTS_TABLE, TABLE_NAME, DocumentRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,23 +12,25 @@ class SearchHit:
     """A chunk returned by hybrid search.
 
     Attributes:
-        chunk_id: Unique chunk identifier.
-        doc_id: Source document identifier.
-        chunk_index: Zero-based position of the chunk within its document.
+        chunk_id: Unique chunk identifier within its document.
+        doc_id: Identifier of the source document.
         page_start: One-based page where the chunk starts.
         page_end: One-based page where the chunk ends.
+        title: Human-readable document title.
         source_file: Original source file name.
+        source_path: Resolved path to the source file.
         text: Chunk text.
         relevance_score: Final ranking score from hybrid retrieval or reranking.
         is_neighbor: Whether the chunk was added by neighbor expansion.
     """
 
-    chunk_id: str
+    chunk_id: int
     doc_id: str
-    chunk_index: int
     page_start: int
     page_end: int
+    title: str
     source_file: str
+    source_path: str
     text: str
     relevance_score: float
     is_neighbor: bool = False
@@ -39,6 +41,38 @@ def _table(db: lancedb.DBConnection) -> Table:
     if TABLE_NAME not in db.list_tables().tables:
         raise ValueError(f"No {TABLE_NAME!r} table in database; run ingest first.")
     return db.open_table(TABLE_NAME)
+
+
+def _load_documents(
+    db: lancedb.DBConnection,
+    doc_ids: set[str],
+) -> dict[str, DocumentRecord]:
+    """Load source document metadata for the requested document IDs.
+
+    Args:
+        db: Open LanceDB connection.
+        doc_ids: Document identifiers to resolve.
+
+    Returns:
+        Mapping of document ID to its document record.
+
+    Raises:
+        ValueError: If the documents table is missing or a document is not found.
+    """
+    if not doc_ids:
+        return {}
+    if DOCUMENTS_TABLE not in db.list_tables().tables:
+        raise ValueError(f"No {DOCUMENTS_TABLE!r} table in database; run ingest first.")
+    rows = db.open_table(DOCUMENTS_TABLE).to_arrow().to_pylist()
+    documents = {
+        str(row["doc_id"]): DocumentRecord.model_validate(row)
+        for row in rows
+        if str(row["doc_id"]) in doc_ids
+    }
+    missing = doc_ids - documents.keys()
+    if missing:
+        raise ValueError(f"Missing document metadata for: {', '.join(sorted(missing))}")
+    return documents
 
 
 def search_chunks(
@@ -72,15 +106,20 @@ def search_chunks(
         .limit(limit)
         .to_list()
     )
+    documents = _load_documents(
+        db,
+        {str(row["doc_id"]) for row in rows},
+    )
     return [
         SearchHit(
-            chunk_id=row["chunk_id"],
-            doc_id=row["doc_id"],
-            chunk_index=row["chunk_index"],
-            page_start=row["page_start"],
-            page_end=row["page_end"],
-            source_file=row["source_file"],
-            text=row["text"],
+            chunk_id=int(row["chunk_id"]),
+            doc_id=str(row["doc_id"]),
+            page_start=int(row["page_start"]),
+            page_end=int(row["page_end"]),
+            title=documents[str(row["doc_id"])].title,
+            source_file=documents[str(row["doc_id"])].source_file,
+            source_path=documents[str(row["doc_id"])].source_path,
+            text=str(row["text"]),
             relevance_score=float(row["_relevance_score"]),
         )
         for row in rows
@@ -158,10 +197,10 @@ def expand_neighbors(
     table = _table(db)
     conditions = []
     for hit in hits[:limit]:
-        start = max(0, hit.chunk_index - window)
-        end = hit.chunk_index + window
+        start = max(0, hit.chunk_id - window)
+        end = hit.chunk_id + window
         conditions.append(
-            f"(doc_id = {_sql_literal(hit.doc_id)} AND chunk_index BETWEEN {start} AND {end})"
+            f"(doc_id = {_sql_literal(hit.doc_id)} AND chunk_id BETWEEN {start} AND {end})"
         )
     rows = (
         table.search()
@@ -170,32 +209,37 @@ def expand_neighbors(
             [
                 "chunk_id",
                 "doc_id",
-                "chunk_index",
                 "page_start",
                 "page_end",
-                "source_file",
                 "text",
             ]
         )
         .to_list()
     )
-    expanded = {hit.chunk_id: hit for hit in hits}
+    documents = _load_documents(
+        db,
+        {str(row["doc_id"]) for row in rows},
+    )
+    expanded = {(hit.doc_id, hit.chunk_id): hit for hit in hits}
     for row in rows:
-        chunk_id = str(row["chunk_id"])
-        if chunk_id in expanded:
+        doc_id = str(row["doc_id"])
+        chunk_id = int(row["chunk_id"])
+        if (doc_id, chunk_id) in expanded:
             continue
-        expanded[chunk_id] = SearchHit(
+        document = documents[doc_id]
+        expanded[(doc_id, chunk_id)] = SearchHit(
             chunk_id=chunk_id,
-            doc_id=str(row["doc_id"]),
-            chunk_index=int(row["chunk_index"]),
+            doc_id=doc_id,
             page_start=int(row["page_start"]),
             page_end=int(row["page_end"]),
-            source_file=str(row["source_file"]),
+            title=document.title,
+            source_file=document.source_file,
+            source_path=document.source_path,
             text=str(row["text"]),
             relevance_score=0.0,
             is_neighbor=True,
         )
     return sorted(
         expanded.values(),
-        key=lambda hit: (hit.source_file, hit.doc_id, hit.chunk_index),
+        key=lambda hit: (hit.source_file, hit.doc_id, hit.chunk_id),
     )

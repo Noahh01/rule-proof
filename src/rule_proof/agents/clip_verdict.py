@@ -19,8 +19,9 @@ CLIP_VERDICT_PROMPT = (
     "do not resolve missing facts by assuming either a foul or an exception. verdict: "
     "Penalty, No penalty, or Insufficient evidence. reason: concise, stating "
     "the rule's required element(s) and the visible clip fact(s) that meet or fail "
-    "them, citing the supporting page with the real filename from context metadata, "
-    "e.g. [2026-NFL-Rulebook-Text.pdf p. 33]; if Insufficient evidence, name the "
+    "them, citing the supporting page(s) from RULEBOOK CONTEXT in the form "
+    "[2026 NFL Rulebook p. 33] or [2026 NFL Rulebook pp. 33-35]; if Insufficient "
+    "evidence, name the "
     "missing decisive fact. Refer to participants using the team, role, and number "
     'given in CLIP FACTS whenever available (for example, "Saints receiver #11" or '
     '"Rams defender #23"); otherwise use a clear descriptor and never guess or '

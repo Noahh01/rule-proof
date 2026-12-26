@@ -14,12 +14,17 @@ from rule_proof.eval import (
 )
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import SearchHit
-from rule_proof.services.storage import ChunkRecord, write_chunks
+from rule_proof.services.storage import (
+    ChunkRecord,
+    DocumentRecord,
+    write_chunks,
+    write_documents,
+)
 from rule_proof.settings import EvalSettings, RetrievalSettings, Settings
 
 
 def _hit(
-    chunk_id: str,
+    chunk_id: int,
     *,
     page_start: int = 1,
     page_end: int | None = None,
@@ -28,10 +33,11 @@ def _hit(
     return SearchHit(
         chunk_id=chunk_id,
         doc_id="doc",
-        chunk_index=0,
         page_start=page_start,
         page_end=page_start if page_end is None else page_end,
+        title="NFL Rulebook",
         source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
         text=text,
         relevance_score=0.5,
     )
@@ -61,7 +67,7 @@ def _result(ndcg: float) -> CaseResult:
 
 
 def _record(
-    chunk_id: str,
+    chunk_id: int,
     text: str,
     vector: list[float],
     *,
@@ -70,12 +76,22 @@ def _record(
     return ChunkRecord(
         chunk_id=chunk_id,
         doc_id="doc",
-        chunk_index=page,
         page_start=page,
         page_end=page,
-        source_file="doc.pdf",
         text=text,
         vector=vector,
+    )
+
+
+def _document() -> DocumentRecord:
+    return DocumentRecord(
+        doc_id="doc",
+        title="doc",
+        source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
+        sha256="abc",
+        page_count=1,
+        ingested_at="2026-01-01T00:00:00+00:00",
     )
 
 
@@ -173,7 +189,7 @@ def test_default_eval_dataset_is_valid() -> None:
 
 
 def test_score_hits_finds_expected_page_in_chunk_range() -> None:
-    hits = [_hit("a", page_start=49), _hit("b", page_start=50, page_end=51)]
+    hits = [_hit(0, page_start=49), _hit(1, page_start=50, page_end=51)]
 
     score = score_hits(_case([50]), hits, limit=5)
 
@@ -185,7 +201,7 @@ def test_score_hits_finds_expected_page_in_chunk_range() -> None:
 
 
 def test_score_hits_rewards_expected_page_over_related_page() -> None:
-    hits = [_hit("related", page_start=49), _hit("expected", page_start=50)]
+    hits = [_hit(0, page_start=49), _hit(1, page_start=50)]
 
     score = score_hits(_case([50], related_pages=[49]), hits, limit=5)
 
@@ -197,7 +213,7 @@ def test_score_hits_rewards_expected_page_over_related_page() -> None:
 
 
 def test_score_hits_scores_chunk_spanning_multiple_expected_pages() -> None:
-    hits = [_hit("rule", page_start=48, page_end=49)]
+    hits = [_hit(0, page_start=48, page_end=49)]
 
     score = score_hits(_case([48, 49]), hits, limit=5)
 
@@ -208,7 +224,7 @@ def test_score_hits_scores_chunk_spanning_multiple_expected_pages() -> None:
 
 
 def test_score_hits_tracks_multi_page_recall() -> None:
-    hits = [_hit("a", page_start=48), _hit("b", page_start=50)]
+    hits = [_hit(0, page_start=48), _hit(1, page_start=50)]
 
     score = score_hits(_case([48, 49]), hits, limit=5)
 
@@ -219,7 +235,7 @@ def test_score_hits_tracks_multi_page_recall() -> None:
 
 
 def test_score_hits_reports_miss() -> None:
-    hits = [_hit("a", page_start=49)]
+    hits = [_hit(0, page_start=49)]
 
     score = score_hits(_case([50]), hits, limit=5)
 
@@ -241,7 +257,7 @@ def test_score_hits_with_no_hits_scores_zero() -> None:
 
 
 def test_score_hits_ignores_hits_beyond_limit() -> None:
-    hits = [_hit("miss", page_start=49), _hit("expected", page_start=50)]
+    hits = [_hit(0, page_start=49), _hit(1, page_start=50)]
 
     score = score_hits(_case([50]), hits, limit=1)
 
@@ -253,7 +269,7 @@ def test_score_hits_ignores_hits_beyond_limit() -> None:
 
 
 def test_score_hits_related_only_has_no_recall_but_positive_ndcg_and_mrr() -> None:
-    hits = [_hit("related", page_start=49)]
+    hits = [_hit(0, page_start=49)]
 
     score = score_hits(_case([50], related_pages=[49]), hits, limit=5)
 
@@ -266,7 +282,7 @@ def test_score_hits_related_only_has_no_recall_but_positive_ndcg_and_mrr() -> No
 
 def test_score_hits_rejects_nonpositive_limit() -> None:
     with pytest.raises(ValueError, match="limit must be positive"):
-        score_hits(_case([50]), [_hit("a", page_start=50)], limit=0)
+        score_hits(_case([50]), [_hit(0, page_start=50)], limit=0)
 
 
 def test_summarize_averages_case_metrics() -> None:
@@ -345,11 +361,12 @@ def test_run_eval_rejects_invalid_limits() -> None:
 def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
     vector_a = [1.0] + [0.0] * (VECTOR_DIM - 1)
     vector_b = [0.0, 1.0] + [0.0] * (VECTOR_DIM - 2)
+    write_documents(tmp_path, [_document()])
     write_chunks(
         tmp_path,
         [
-            _record("a", "alpha answer", vector_a, page=1),
-            _record("b", "beta distraction", vector_b, page=2),
+            _record(0, "alpha answer", vector_a, page=1),
+            _record(1, "beta distraction", vector_b, page=2),
         ],
     )
 
@@ -379,9 +396,9 @@ def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
     )
 
     assert report.rrf[0].score.ndcg == 1.0
-    assert report.rrf[0].hits[0].chunk_id == "a"
+    assert report.rrf[0].hits[0].chunk_id == 0
     assert report.rerank[0].score.ndcg == 0.0
-    assert report.rerank[0].hits[0].chunk_id == "b"
+    assert report.rerank[0].hits[0].chunk_id == 1
     assert report.candidate_recall == 1.0
 
 

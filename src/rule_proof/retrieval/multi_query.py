@@ -14,11 +14,12 @@ def merge_query_hits(query_hits: list[list[SearchHit]]) -> list[SearchHit]:
     Returns:
         Deduplicated hits ordered by fused reciprocal-rank score.
     """
-    scores: dict[str, float] = {}
-    chunks: dict[str, SearchHit] = {}
+    scores: dict[tuple[str, int], float] = {}
+    chunks: dict[tuple[str, int], SearchHit] = {}
     for hits in query_hits:
         for rank, hit in enumerate(hits, start=1):
-            scores[hit.chunk_id] = scores.get(hit.chunk_id, 0.0) + 1.0 / (RRF_K + rank)
-            chunks.setdefault(hit.chunk_id, hit)
-    ordered_ids = sorted(scores, key=lambda chunk_id: scores[chunk_id], reverse=True)
-    return [replace(chunks[chunk_id], relevance_score=scores[chunk_id]) for chunk_id in ordered_ids]
+            key = (hit.doc_id, hit.chunk_id)
+            scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
+            chunks.setdefault(key, hit)
+    ordered_keys = sorted(scores, key=lambda key: scores[key], reverse=True)
+    return [replace(chunks[key], relevance_score=scores[key]) for key in ordered_keys]

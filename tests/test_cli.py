@@ -33,12 +33,13 @@ def test_format_text_wraps_long_lines() -> None:
 
 def test_render_results_shows_table_and_chunk_details() -> None:
     hit = SearchHit(
-        chunk_id="chunk-1",
+        chunk_id=41,
         doc_id="doc",
-        chunk_index=0,
         page_start=4,
         page_end=5,
+        title="NFL Rulebook",
         source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
         text="rule text",
         relevance_score=0.5,
     )
@@ -50,22 +51,23 @@ def test_render_results_shows_table_and_chunk_details() -> None:
     assert "Source" in output
     assert "Pages" in output
     assert "Relevance" in output
-    assert "chunk-1" in output
+    assert "41" in output
     assert "doc.pdf" in output
     assert "4-5" in output
     assert "0.5000" in output
-    assert "1. chunk-1" in output
+    assert "1. 41 (doc.pdf)" in output
     assert "rule text" in output
 
 
 def test_render_results_marks_neighbor() -> None:
     hit = SearchHit(
-        chunk_id="chunk-2",
+        chunk_id=42,
         doc_id="doc",
-        chunk_index=1,
         page_start=4,
         page_end=4,
+        title="NFL Rulebook",
         source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
         text="neighbor text",
         relevance_score=0.0,
         is_neighbor=True,
@@ -74,17 +76,18 @@ def test_render_results_marks_neighbor() -> None:
     output = _render_results([hit], width=100)
 
     assert "neighbor" in output
-    assert "1. chunk-2 (doc.pdf) [neighbor]" in output
+    assert "1. 42 (doc.pdf) [neighbor]" in output
 
 
-def _eval_hit(chunk_id: str, page: int) -> SearchHit:
+def _eval_hit(chunk_id: int, page: int) -> SearchHit:
     return SearchHit(
         chunk_id=chunk_id,
         doc_id="doc",
-        chunk_index=0,
         page_start=page,
         page_end=page,
+        title="NFL Rulebook",
         source_file="doc.pdf",
+        source_path="/tmp/doc.pdf",
         text="rule text",
         relevance_score=0.5,
     )
@@ -99,7 +102,7 @@ def test_render_eval_report_shows_summary_and_winner() -> None:
     )
     rrf = CaseResult(
         case,
-        [_eval_hit("rrf-hit", 50)],
+        [_eval_hit(41, 50)],
         CaseScore(
             ndcg=1.0,
             recall=1.0,
@@ -110,7 +113,7 @@ def test_render_eval_report_shows_summary_and_winner() -> None:
     )
     rerank = CaseResult(
         case,
-        [_eval_hit("rerank-related", 49), _eval_hit("rerank-hit", 50)],
+        [_eval_hit(42, 49), _eval_hit(43, 50)],
         CaseScore(
             ndcg=0.86,
             recall=1.0,
