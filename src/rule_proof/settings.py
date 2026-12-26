@@ -25,7 +25,6 @@ class LLMSettings(_EnvSettings):
         query_temperature: Sampling temperature for the clip query planner.
         verdict_temperature: Sampling temperature for the clip verdict agent.
         top_p: Nucleus sampling probability.
-        extra_body: Additional provider-specific request body fields.
     """
 
     model_config = SettingsConfigDict(env_prefix="LLM_")
@@ -39,9 +38,6 @@ class LLMSettings(_EnvSettings):
     query_temperature: float = Field(default=0.3, ge=0)
     verdict_temperature: float = Field(default=0.2, ge=0)
     top_p: float = Field(default=0.95, gt=0, le=1)
-    extra_body: dict[str, str | float | int] = Field(
-        default_factory=lambda: {"reasoning_effort": "max"}
-    )
 
     def require_api_key(self) -> str:
         """Return the configured API key.

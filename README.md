@@ -148,7 +148,7 @@ EVAL_BOOTSTRAP_SEED=0
   endpoint (local vLLM/Ollama/LM Studio, etc.) without changing code.
 - `LLM_QUERY_MODEL` and `LLM_VERDICT_MODEL` override the model for Agents 2
   and 3; both fall back to `LLM_MODEL` when unset.
-- Sampling defaults and `extra_body` (default `reasoning_effort=max`) live in `LLMSettings`.
+- Sampling defaults live in `LLMSettings`.
 - CLI flags override the corresponding settings values for that command.
 - `ClipReviewService` uses settings for LLM, retrieval, and video preprocessing;
   other services (`ChatModelService`, `RetrievalService`) receive their settings

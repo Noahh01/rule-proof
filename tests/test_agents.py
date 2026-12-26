@@ -142,7 +142,6 @@ def test_chat_model_service_uses_settings_and_sampling() -> None:
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
     assert model.top_p == 0.95
-    assert model.extra_body == {"reasoning_effort": "max"}
 
 
 def test_chat_model_service_applies_temperature_override() -> None:
@@ -157,7 +156,6 @@ def test_chat_model_service_applies_temperature_override() -> None:
 
     assert model.temperature == 0.6
     assert model.top_p == 0.95
-    assert model.extra_body == {"reasoning_effort": "max"}
 
 
 def test_llm_settings_define_sampling_defaults() -> None:
@@ -167,7 +165,6 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.query_temperature == 0.3
     assert settings.verdict_temperature == 0.2
     assert settings.top_p == 0.95
-    assert settings.extra_body == {"reasoning_effort": "max"}
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:

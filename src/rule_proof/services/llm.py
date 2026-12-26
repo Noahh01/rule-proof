@@ -36,7 +36,6 @@ class ChatModelService:
                 base_url=self._settings.base_url,
                 temperature=resolved_temperature,
                 top_p=self._settings.top_p,
-                extra_body=self._settings.extra_body,
             )
             self._models[key] = cached
         return cached
