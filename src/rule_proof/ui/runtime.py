@@ -1,34 +1,25 @@
-import base64
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-import cv2
+import httpx
 import streamlit as st
+from pydantic import ValidationError
 
-from rule_proof.agents.models import ClipVerdict
-from rule_proof.services.video_processor import (
-    SelectedFrame,
-    VideoProcessingError,
-    select_major_frames,
-)
-from rule_proof.settings import Settings
+from rule_proof.agents.models import ClipEvidenceFrame, ClipReviewResult, ClipVerdict
+from rule_proof.settings import AgentOSSettings, RetrievalSettings, Settings
 from rule_proof.ui.presets import VIDEO_EXTENSIONS, VIDEO_MIME_TYPES
-from rule_proof.workflows import ClipReviewService
 
 ProgressCallback = Callable[[str], None]
 
 _UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
-@dataclass(frozen=True, slots=True)
-class FrameThumbnail:
-    """Compact preview of a selected evidence frame."""
-
-    timestamp: float
-    data_url: str
+class AgentOSError(RuntimeError):
+    """Raised when the AgentOS workflow API cannot complete a review."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,8 +29,7 @@ class ReviewOutcome:
     verdict: ClipVerdict
     question: str
     clip_path: Path
-    frames: tuple[SelectedFrame, ...]
-    thumbnails: tuple[FrameThumbnail, ...]
+    frames: tuple[ClipEvidenceFrame, ...]
 
 
 @st.cache_resource
@@ -52,16 +42,6 @@ def get_settings() -> Settings:
     return Settings()
 
 
-@st.cache_resource
-def get_review_service() -> ClipReviewService:
-    """Build and cache the clip-review workflow service.
-
-    Returns:
-        Configured clip-review service.
-    """
-    return ClipReviewService(get_settings())
-
-
 def new_review_id() -> str:
     """Return a short unique identifier for one review run.
 
@@ -71,8 +51,8 @@ def new_review_id() -> str:
     return uuid4().hex[:12]
 
 
-def _data_dir(settings: Settings) -> Path:
-    return settings.retrieval.db_path.parent
+def _data_dir(retrieval: RetrievalSettings) -> Path:
+    return retrieval.db_path.parent
 
 
 def video_mime_type(path: Path) -> str:
@@ -105,7 +85,7 @@ def _safe_clip_filename(filename: str) -> str:
 def save_uploaded_clip(
     filename: str,
     data: bytes,
-    settings: Settings,
+    retrieval: RetrievalSettings,
     review_id: str,
 ) -> Path:
     """Persist an uploaded clip under the local data directory.
@@ -113,7 +93,7 @@ def save_uploaded_clip(
     Args:
         filename: Original uploaded filename.
         data: Raw uploaded clip bytes.
-        settings: Application settings with the retrieval database path.
+        retrieval: Retrieval settings with the local database path.
         review_id: Identifier for the current review run.
 
     Returns:
@@ -126,27 +106,11 @@ def save_uploaded_clip(
     if not data:
         raise ValueError("The uploaded clip is empty.")
     safe_name = _safe_clip_filename(filename)
-    upload_dir = _data_dir(settings) / "uploads" / review_id
+    upload_dir = _data_dir(retrieval) / "uploads" / review_id
     upload_dir.mkdir(parents=True, exist_ok=True)
     target = upload_dir / safe_name
     target.write_bytes(data)
     return target
-
-
-def _frame_thumbnail(frame: SelectedFrame, *, max_width: int = 480) -> FrameThumbnail:
-    image = cv2.imread(str(frame.path))
-    if image is None:
-        raise FileNotFoundError(f"Could not read selected frame: {frame.path}")
-    height, width = image.shape[:2]
-    if width > max_width:
-        scale = max_width / width
-        resized = (max_width, max(1, round(height * scale)))
-        image = cv2.resize(image, resized, interpolation=cv2.INTER_AREA)
-    ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    if not ok:
-        raise ValueError(f"Could not encode selected frame: {frame.path}")
-    data_url = base64.b64encode(encoded.tobytes()).decode("ascii")
-    return FrameThumbnail(timestamp=frame.timestamp, data_url=f"data:image/jpeg;base64,{data_url}")
 
 
 def _notify(on_progress: ProgressCallback | None, message: str) -> None:
@@ -154,49 +118,92 @@ def _notify(on_progress: ProgressCallback | None, message: str) -> None:
         on_progress(message)
 
 
+def _error_detail(response: httpx.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return response.text.strip() or response.reason_phrase
+    if isinstance(payload, dict):
+        detail = payload.get("detail")
+        if isinstance(detail, str) and detail:
+            return detail
+    return response.text.strip() or response.reason_phrase
+
+
+def request_review(
+    question: str,
+    clip_path: Path,
+    agentos: AgentOSSettings,
+) -> ClipReviewResult:
+    """Run the clip-review workflow through the AgentOS HTTP API.
+
+    Args:
+        question: Question about the clip.
+        clip_path: Local path to the clip to analyze.
+        agentos: AgentOS endpoint and timeout settings.
+
+    Returns:
+        Review result returned by the AgentOS workflow.
+
+    Raises:
+        AgentOSError: If the request fails or AgentOS returns an invalid result.
+    """
+    payload = {
+        "question": question,
+        "clip_path": str(clip_path.resolve()),
+    }
+    url = f"{agentos.base_url.rstrip('/')}/workflows/clip-review/runs"
+    try:
+        response = httpx.post(
+            url,
+            data={"message": json.dumps(payload), "stream": "false"},
+            timeout=agentos.timeout_seconds,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise AgentOSError(
+            f"AgentOS returned {exc.response.status_code}: {_error_detail(exc.response)}"
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise AgentOSError(f"Could not reach AgentOS at {agentos.base_url}: {exc}") from exc
+
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise AgentOSError("AgentOS returned an invalid JSON response.") from exc
+    content = body.get("content") if isinstance(body, dict) else None
+    if not isinstance(content, dict):
+        raise AgentOSError("AgentOS returned no clip review.")
+    try:
+        return ClipReviewResult.model_validate(content)
+    except ValidationError as exc:
+        raise AgentOSError(f"AgentOS returned an invalid clip review: {exc}") from exc
+
+
 def run_review(
     question: str,
     clip_path: Path,
     *,
-    settings: Settings,
-    service: ClipReviewService,
-    review_id: str,
+    agentos: AgentOSSettings,
     on_progress: ProgressCallback | None = None,
 ) -> ReviewOutcome:
-    """Select evidence frames, review a clip, and build UI previews.
+    """Run the AgentOS workflow and package its returned evidence for the UI.
 
     Args:
         question: User question about the clip.
         clip_path: Clip to analyze.
-        settings: Application settings for video preprocessing.
-        service: Clip-review service used to run the workflow.
-        review_id: Identifier for the current review run.
+        agentos: AgentOS endpoint and timeout settings.
         on_progress: Optional callback receiving human-readable progress messages.
 
     Returns:
-        Review outcome with verdict, frames, and thumbnails.
-
-    Raises:
-        VideoProcessingError: If no key frames can be selected.
-        FileNotFoundError: If a selected frame cannot be read.
-        ValueError: If a selected frame cannot be encoded.
+        Review outcome with verdict and sampled evidence frames.
     """
-    frames_dir = _data_dir(settings) / "frames" / review_id
-    _notify(on_progress, "Selecting key frames from the clip...")
-    frames = select_major_frames(clip_path, frames_dir, settings.video)
-    if not frames:
-        raise VideoProcessingError("No key frames could be selected from this clip.")
-    _notify(
-        on_progress,
-        f"Selected {len(frames)} key frames. Observing the clip and searching the NFL rulebook...",
-    )
-    verdict = service.review(question, frames)
-    _notify(on_progress, "Building the evidence gallery...")
-    thumbnails = tuple(_frame_thumbnail(frame) for frame in frames)
+    _notify(on_progress, "Sending the clip to the AgentOS workflow...")
+    result = request_review(question, clip_path, agentos)
+    _notify(on_progress, "Preparing the evidence gallery...")
     return ReviewOutcome(
-        verdict=verdict,
+        verdict=result.verdict,
         question=question,
         clip_path=clip_path,
-        frames=tuple(frames),
-        thumbnails=thumbnails,
+        frames=tuple(result.frames),
     )

@@ -11,7 +11,7 @@ from rule_proof.retrieval.embeddings import Embedder
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.reranker import Reranker
 from rule_proof.retrieval.service import RetrievalService
-from rule_proof.settings import Settings
+from rule_proof.settings import RetrievalSettings
 
 EXPECTED_GRADE = 2
 RELATED_GRADE = 1
@@ -324,7 +324,7 @@ def bootstrap_ndcg_delta_ci(
 
 def run_eval(
     cases: list[EvalCase],
-    settings: Settings,
+    settings: RetrievalSettings,
     *,
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
@@ -333,7 +333,7 @@ def run_eval(
 
     Args:
         cases: Evaluation cases to run.
-        settings: Application settings for retrieval depth and candidate pool.
+        settings: Retrieval settings for depth and candidate pool.
         embedder: Optional preloaded embedder.
         reranker: Optional preloaded reranker.
 
@@ -343,13 +343,13 @@ def run_eval(
     Raises:
         ValueError: If cases are empty or limits are invalid.
     """
-    limit = settings.retrieval.limit
-    candidate_limit = settings.retrieval.candidate_limit
+    limit = settings.limit
+    candidate_limit = settings.candidate_limit
     if candidate_limit < limit:
         raise ValueError("candidate_limit must be at least limit")
     if not cases:
         raise ValueError("At least one eval case is required")
-    retrieval = RetrievalService(settings.retrieval, embedder=embedder, reranker=reranker)
+    retrieval = RetrievalService(settings, embedder=embedder, reranker=reranker)
     rrf_results: list[CaseResult] = []
     rerank_results: list[CaseResult] = []
     candidate_recalls: list[float] = []

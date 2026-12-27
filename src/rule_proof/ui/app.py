@@ -8,7 +8,7 @@ from openai import OpenAIError
 from rule_proof import __version__
 from rule_proof.retrieval.service import NoRulebookResultsError
 from rule_proof.services.video_processor import VideoProcessingError
-from rule_proof.settings import Settings
+from rule_proof.settings import AgentOSSettings, RetrievalSettings
 from rule_proof.ui import components, runtime
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
@@ -45,6 +45,8 @@ def _start_new_review() -> None:
 def _review_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, NoRulebookResultsError):
         return "No rulebook match", "No matching rulebook passages were found for this clip."
+    if isinstance(exc, runtime.AgentOSError):
+        return "AgentOS error", str(exc)
     if isinstance(exc, (VideoProcessingError, FileNotFoundError)):
         return "Video error", str(exc)
     if isinstance(exc, OpenAIError):
@@ -61,7 +63,7 @@ def _render_clip_step() -> _UploadedClip | None:
         components.step_header_html(
             "01",
             "Choose a clip",
-            "Upload an NFL clip. Key frames are picked locally from moments with the most motion.",
+            "Upload an NFL clip. The backend samples evidence frames across the clip.",
         )
     )
     uploaded = st.file_uploader(
@@ -105,7 +107,10 @@ def _render_question_step() -> None:
     )
 
 
-def _render_form(settings: Settings) -> None:
+def _render_form(
+    retrieval: RetrievalSettings,
+    agentos: AgentOSSettings,
+) -> None:
     with st.container(key="workbench"):
         uploaded = _render_clip_step()
         st.html(components.divider_html())
@@ -119,28 +124,17 @@ def _render_form(settings: Settings) -> None:
                 "the verdict cites the pages it uses.",
             )
         )
+        question = str(st.session_state.get(QUESTION_KEY) or "").strip()
         analyze = st.button(
             "Review clip",
             key="review-button",
             type="primary",
             icon=":material/play_arrow:",
             width="stretch",
+            disabled=uploaded is None or not question,
         )
 
     if not analyze:
-        return
-
-    question = str(st.session_state.get(QUESTION_KEY) or "").strip()
-    if not question:
-        st.html(
-            components.error_html(
-                "Choose a question.",
-                title="Missing question",
-            )
-        )
-        return
-    if uploaded is None:
-        st.html(components.error_html("Upload a clip to review.", title="Missing clip"))
         return
 
     review_id = runtime.new_review_id()
@@ -148,7 +142,7 @@ def _render_form(settings: Settings) -> None:
         clip_path = runtime.save_uploaded_clip(
             uploaded.name,
             uploaded.getvalue(),
-            settings,
+            retrieval,
             review_id,
         )
     except (OSError, ValueError) as exc:
@@ -156,7 +150,6 @@ def _render_form(settings: Settings) -> None:
         st.html(components.error_html(str(exc), title="Could not save clip"))
         return
 
-    service = runtime.get_review_service()
     try:
         with st.status("Reviewing clip", expanded=True, type="step") as status:
 
@@ -166,9 +159,7 @@ def _render_form(settings: Settings) -> None:
             outcome = runtime.run_review(
                 question,
                 clip_path,
-                settings=settings,
-                service=service,
-                review_id=review_id,
+                agentos=agentos,
                 on_progress=write_progress,
             )
             status.update(label="Review complete", state="complete", expanded=False)
@@ -203,7 +194,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
     st.html(
         components.section_header_html(
             "Evidence",
-            f"{len(outcome.thumbnails)} selected frames",
+            f"{len(outcome.frames)} selected frames",
         )
     )
     with st.container(key="clip-preview"):
@@ -219,7 +210,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
                 outcome.clip_path.stat().st_size,
             )
         )
-    st.html(components.gallery_html(outcome.thumbnails))
+    st.html(components.gallery_html(outcome.frames))
     st.html(components.section_header_html("Reasoning", "NFL rulebook pages it relies on"))
     st.html(components.rule_panel_html(outcome.verdict.reason))
     st.download_button(
@@ -257,7 +248,7 @@ def main() -> None:
         else:
             st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
             st.html(components.hero_html())
-            _render_form(settings)
+            _render_form(settings.retrieval, settings.agentos)
 
 
 main()

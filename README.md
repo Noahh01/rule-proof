@@ -4,8 +4,8 @@ Rulebook-grounded clip review for NFL plays, with cited verdicts.
 
 `rule-proof` ingests a rulebook PDF into a local LanceDB store, retrieves the
 relevant rule passages for a clip, and uses an Agno workflow to produce a cited
-verdict. It includes a Streamlit UI, a Typer CLI, and a local retrieval
-evaluation command.
+verdict. It includes a Streamlit UI, an AgentOS API, and local ingestion and
+retrieval evaluation libraries.
 
 ## Requirements
 
@@ -52,70 +52,63 @@ Hugging Face. After that, retrieval stays on your machine.
 
 ## Ingest a rulebook
 
-Put rulebook PDFs and clips under `data/` (gitignored). Then ingest a PDF:
-
-```bash
-uv run rule-proof ingest data/rulebooks/2026-NFL-Rulebook-Text.pdf \
-  --title "2026 NFL Rulebook"
-```
-
-Re-ingesting replaces the local store at `RETRIEVAL_DB_PATH` (default
-`data/lancedb`).
+Put rulebook PDFs and clips under `data/` (gitignored). Call
+`rule_proof.ingest.pipeline.ingest_pdf` with the PDF path, `RetrievalSettings`,
+`IngestSettings`, and the document `title`. Re-ingesting replaces the local
+store at `RETRIEVAL_DB_PATH` (default `data/lancedb`).
 
 ## Run the UI
+
+Start the AgentOS API first, then run the UI:
 
 ```bash
 uv run streamlit run src/rule_proof/ui/app.py
 ```
 
 The UI lets you upload an MP4, MOV, or WebM clip, pick a preset question, and
-review the cited verdict, sampled evidence frames, and reasoning.
+review the cited verdict, sampled evidence frames, and reasoning. It saves the
+upload and sends the question and clip path to the AgentOS `clip-review`
+workflow, which extracts frames and returns evidence previews. Set
+`AGENTOS_BASE_URL` if the API is not at `http://127.0.0.1:7777`.
 
-## Run the CLI
+## Run the AgentOS API
 
-Search the local rulebook store:
-
-```bash
-uv run rule-proof query "hip-drop tackle"
-```
-
-Review a clip end to end:
+Serve the clip-review workflow through AgentOS:
 
 ```bash
-uv run rule-proof ask "Was there a foul on this play?" \
-  --clip data/clips/clip1.mp4
+uv run python -m rule_proof.main
 ```
 
-Keep extracted frames for inspection:
+On startup, `rule_proof.main` ingests `INGEST_PDF_PATH` (default
+`data/rulebooks/2026-NFL-Rulebook-Text.pdf`) when the local LanceDB tables are
+missing. The server listens on `AGENTOS_HOST`/`AGENTOS_PORT` (default
+`127.0.0.1:7777`).
+
+The API exposes only the end-to-end `clip-review` workflow. Send its input as a
+JSON `message` with a question and a local clip path:
 
 ```bash
-uv run rule-proof ask "Is this a touchdown?" \
-  --clip data/clips/clip1.mp4 \
-  --frames-dir data/frames/clip1
+curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
+  -F 'message={"question":"Should there have been a penalty?","clip_path":"/abs/path/clip.mp4"}' \
+  -F stream=false
 ```
 
-Other useful commands:
+## Evaluate retrieval
 
-```bash
-uv run rule-proof --help
-uv run rule-proof --version
-uv run rule-proof eval
-```
-
-`eval` scores retrieval on the labeled dataset in `evals/nfl_rulebook.yaml`
-without calling an LLM.
+`rule_proof.eval.run_eval` scores retrieval on the labeled dataset in
+`evals/nfl_rulebook.yaml` without calling an LLM.
 
 ## Project layout
 
 | Path | Purpose |
 |---|---|
-| `src/rule_proof/cli.py` | Typer CLI commands: `ingest`, `query`, `ask`, `eval` |
 | `src/rule_proof/settings.py` | Pydantic settings loaded from `.env` and environment |
 | `src/rule_proof/ingest/` | PDF extraction and token-budgeted chunking |
 | `src/rule_proof/retrieval/` | Hybrid search, reranking, neighbors, and eval |
 | `src/rule_proof/services/` | LanceDB storage, LLM models, and video frame sampling |
 | `src/rule_proof/agents/` | Agno observer, query planner, and verdict agents |
 | `src/rule_proof/workflows/clip_review.py` | End-to-end clip-review workflow |
+| `src/rule_proof/main.py` | Backend entry point: auto-ingest and AgentOS API |
 | `src/rule_proof/ui/` | Streamlit interface |
 | `evals/nfl_rulebook.yaml` | Labeled NFL retrieval evaluation cases |
 

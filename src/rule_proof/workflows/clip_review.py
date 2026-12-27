@@ -1,6 +1,10 @@
+from pathlib import Path
 from typing import cast
+from uuid import uuid4
 
+from agno.run import RunContext
 from agno.workflow import Step, StepInput, StepOutput, Workflow
+from pydantic import BaseModel, field_validator
 
 from rule_proof.agents.clip_observer import (
     build_clip_observer_agent,
@@ -11,75 +15,185 @@ from rule_proof.agents.clip_verdict import (
     build_clip_verdict_agent,
     build_clip_verdict_prompt,
 )
-from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
+from rule_proof.agents.models import (
+    ClipEvidenceFrame,
+    ClipFacts,
+    ClipReviewResult,
+    ClipRuleQueries,
+    ClipVerdict,
+)
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.llm import ChatModelService
-from rule_proof.services.video_processor import SelectedFrame
-from rule_proof.settings import Settings
+from rule_proof.services.video_processor import image_data_url, select_major_frames
+from rule_proof.settings import LLMSettings, RetrievalSettings, VideoSettings
+
+_THUMBNAIL_MAX_WIDTH = 480
+_FRAMES_SESSION_KEY = "clip_review_frames"
+
+
+class ClipReviewInput(BaseModel):
+    """Input contract for the clip-review workflow.
+
+    Attributes:
+        question: Question to answer about the clip.
+        clip_path: Path to the clip that the workflow should sample.
+    """
+
+    question: str
+    clip_path: Path
+
+    @field_validator("question")
+    @classmethod
+    def _require_question(cls, value: str) -> str:
+        """Strip and validate the non-empty clip question."""
+        question = value.strip()
+        if not question:
+            raise ValueError("question must not be empty")
+        return question
 
 
 class ClipReviewService:
     """Runs the three-agent clip-review workflow from application settings."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        llm: LLMSettings,
+        retrieval: RetrievalSettings,
+        video: VideoSettings,
+    ) -> None:
         """Initialize the workflow and its agents.
 
         Args:
-            settings: Application settings for LLM, retrieval, and video.
+            llm: LLM endpoint and model settings.
+            retrieval: Local rulebook retrieval settings.
+            video: Frame extraction settings.
         """
-        models = ChatModelService(settings.llm)
-        observer_model = settings.llm.model or ""
-        query_model = settings.llm.query_model or observer_model
-        verdict_model = settings.llm.verdict_model or observer_model
-        self._settings = settings
+        models = ChatModelService(llm)
+        observer_model = llm.model or ""
+        query_model = llm.query_model or observer_model
+        verdict_model = llm.verdict_model or observer_model
+        self._retrieval_settings = retrieval
+        self._video = video
         self._observer = build_clip_observer_agent(models.build(observer_model))
         self._query_planner = build_clip_query_planner_agent(
-            models.build(query_model, temperature=settings.llm.query_temperature)
+            models.build(query_model, temperature=llm.query_temperature)
         )
         self._verdict = build_clip_verdict_agent(
-            models.build(verdict_model, temperature=settings.llm.verdict_temperature)
+            models.build(verdict_model, temperature=llm.verdict_temperature)
         )
-        self._retrieval = RetrievalService(settings.retrieval)
+        self._retrieval = RetrievalService(retrieval)
+        self._workflow = self._build_workflow()
 
-    def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
-        """Observe a clip, retrieve relevant rules, and decide a verdict.
+    @property
+    def workflow(self) -> Workflow:
+        """Return the reusable AgentOS-compatible clip-review workflow."""
+        return self._workflow
 
-        Args:
-            question: User's question about the clip.
-            frames: Selected evidence frames in chronological order.
+    def _build_workflow(self) -> Workflow:
+        """Build the workflow graph that powers both direct and AgentOS runs."""
 
-        Returns:
-            Structured penalty verdict and supporting reason.
-        """
+        def prepare_observer_input(
+            step_input: StepInput,
+            run_context: RunContext,
+        ) -> StepOutput:
+            """Select frames from the clip and format the observer message."""
+            review = self._clip_input(step_input)
+            frames_dir = self._retrieval_settings.db_path.parent / "frames" / uuid4().hex
+            frames = select_major_frames(
+                review.clip_path,
+                frames_dir,
+                self._video,
+            )
+            if run_context.session_state is None:
+                run_context.session_state = {}
+            run_context.session_state[_FRAMES_SESSION_KEY] = [
+                {
+                    "index": frame.index,
+                    "timestamp": frame.timestamp,
+                    "path": str(frame.path),
+                }
+                for frame in frames
+            ]
+            return StepOutput(
+                content=build_clip_observer_message(
+                    frames,
+                    max_width=self._video.observer_image_max_width,
+                )
+            )
 
         def prepare_plan_input(step_input: StepInput) -> StepOutput:
             """Format observed facts and the user question for the query planner."""
             observed = cast(ClipFacts, step_input.get_step_content("observe_clip"))
+            review = self._clip_input(step_input)
             return StepOutput(
-                content=f"CLIP FACTS:\n{observed.facts}\n\nUSER QUESTION:\n{question}"
+                content=f"CLIP FACTS:\n{observed.facts}\n\nUSER QUESTION:\n{review.question}"
             )
 
         def retrieve(step_input: StepInput) -> StepOutput:
             """Retrieve rulebook context and build the verdict prompt."""
             observed = cast(ClipFacts, step_input.get_step_content("observe_clip"))
             plan_output = cast(ClipRuleQueries, step_input.previous_step_content)
+            review = self._clip_input(step_input)
             hits = self._retrieval.retrieve(plan_output.queries)
-            return StepOutput(content=build_clip_verdict_prompt(observed.facts, question, hits))
+            return StepOutput(
+                content=build_clip_verdict_prompt(
+                    observed.facts,
+                    review.question,
+                    hits,
+                )
+            )
 
-        workflow = Workflow(
+        def package_result(step_input: StepInput, run_context: RunContext) -> StepOutput:
+            """Combine the verdict with sampled frame previews for the client."""
+            verdict = cast(ClipVerdict, step_input.previous_step_content)
+            stored = (run_context.session_state or {}).get(_FRAMES_SESSION_KEY, [])
+            frames = [
+                ClipEvidenceFrame(
+                    timestamp=float(frame["timestamp"]),
+                    data_url=image_data_url(
+                        Path(str(frame["path"])),
+                        max_width=_THUMBNAIL_MAX_WIDTH,
+                    ),
+                )
+                for frame in stored
+            ]
+            return StepOutput(content=ClipReviewResult(verdict=verdict, frames=frames))
+
+        return Workflow(
+            id="clip-review",
             name="clip_review",
+            description=(
+                "Review an NFL clip, retrieve rulebook context, and decide a cited verdict."
+            ),
+            input_schema=ClipReviewInput,
             steps=[
+                Step(name="prepare_observer_input", executor=prepare_observer_input),
                 Step(name="observe_clip", agent=self._observer),
                 Step(name="prepare_plan_input", executor=prepare_plan_input),
                 Step(name="plan_queries", agent=self._query_planner),
                 Step(name="retrieve_rules", executor=retrieve),
                 Step(name="decide_verdict", agent=self._verdict),
+                Step(name="package_result", executor=package_result),
             ],
             telemetry=False,
         )
-        input_message = build_clip_observer_message(
-            frames,
-            max_width=self._settings.video.observer_image_max_width,
-        )
-        result = workflow.run(input=input_message)
-        return cast(ClipVerdict, result.content)
+
+    @staticmethod
+    def _clip_input(step_input: StepInput) -> ClipReviewInput:
+        """Return the validated workflow input from a step."""
+        if isinstance(step_input.input, ClipReviewInput):
+            return step_input.input
+        return ClipReviewInput.model_validate(step_input.input)
+
+    def review(self, question: str, clip_path: Path) -> ClipReviewResult:
+        """Observe a clip, retrieve relevant rules, and decide a verdict.
+
+        Args:
+            question: User's question about the clip.
+            clip_path: Path to the clip to analyze.
+
+        Returns:
+            Structured verdict with sampled evidence frames.
+        """
+        result = self._workflow.run(input=ClipReviewInput(question=question, clip_path=clip_path))
+        return cast(ClipReviewResult, result.content)

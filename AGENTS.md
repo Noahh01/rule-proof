@@ -19,7 +19,6 @@ uv sync
 uv run ruff check .
 uv run ruff format .
 uv run pytest
-uv run rule-proof
 ```
 
 ## Python rules

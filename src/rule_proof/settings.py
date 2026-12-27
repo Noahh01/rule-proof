@@ -98,11 +98,15 @@ class IngestSettings(_EnvSettings):
 
     Attributes:
         chunk_size: Maximum number of tokens per chunk.
+        pdf_path: Default rulebook PDF ingested when the local store is missing.
+        title: Document title stored with the ingested rulebook.
     """
 
     model_config = SettingsConfigDict(env_prefix="INGEST_")
 
     chunk_size: int = Field(default=512, gt=0)
+    pdf_path: Path = Field(default=Path("data/rulebooks/2026-NFL-Rulebook-Text.pdf"))
+    title: str = "2026 NFL Rulebook"
 
 
 class EvalSettings(_EnvSettings):
@@ -121,6 +125,24 @@ class EvalSettings(_EnvSettings):
     bootstrap_seed: int = 0
 
 
+class AgentOSSettings(_EnvSettings):
+    """AgentOS API connection and server configuration.
+
+    Attributes:
+        base_url: Base URL of the local AgentOS API.
+        timeout_seconds: Maximum seconds to wait for a workflow run.
+        host: Host interface for the local AgentOS server.
+        port: Port for the local AgentOS server.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="AGENTOS_")
+
+    base_url: str = "http://127.0.0.1:7777"
+    timeout_seconds: float = Field(default=180.0, gt=0)
+    host: str = "127.0.0.1"
+    port: int = Field(default=7777, gt=0, le=65535)
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or `.env`.
 
@@ -130,6 +152,7 @@ class Settings(BaseSettings):
         video: Video frame extraction settings.
         ingest: PDF ingestion settings.
         eval: Retrieval evaluation settings.
+        agentos: AgentOS API connection settings.
     """
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -139,3 +162,4 @@ class Settings(BaseSettings):
     video: VideoSettings = Field(default_factory=VideoSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     eval: EvalSettings = Field(default_factory=EvalSettings)
+    agentos: AgentOSSettings = Field(default_factory=AgentOSSettings)

@@ -20,7 +20,7 @@ from rule_proof.services.storage import (
     write_chunks,
     write_documents,
 )
-from rule_proof.settings import EvalSettings, RetrievalSettings, Settings
+from rule_proof.settings import EvalSettings, RetrievalSettings
 
 
 def _hit(
@@ -346,11 +346,11 @@ def test_bootstrap_ndcg_delta_ci_rejects_misaligned_results() -> None:
 
 
 def test_run_eval_rejects_invalid_limits() -> None:
-    invalid = Settings(retrieval=RetrievalSettings(_env_file=None, limit=5, candidate_limit=4))
+    invalid = RetrievalSettings(_env_file=None, limit=5, candidate_limit=4)
     with pytest.raises(ValueError, match="at least limit"):
         run_eval([_case([1])], invalid)
 
-    settings = Settings(retrieval=RetrievalSettings(_env_file=None, limit=5, candidate_limit=20))
+    settings = RetrievalSettings(_env_file=None, limit=5, candidate_limit=20)
     with pytest.raises(ValueError, match="At least one"):
         run_eval([], settings)
 
@@ -379,13 +379,11 @@ def test_run_eval_compares_rrf_and_rerank(tmp_path: Path) -> None:
             return [0.1 if "alpha" in text else 0.9 for text in texts]
 
     cases = [EvalCase(id="alpha", query="alpha", expected_pages=[1])]
-    settings = Settings(
-        retrieval=RetrievalSettings(
-            _env_file=None,
-            db_path=tmp_path,
-            limit=1,
-            candidate_limit=2,
-        )
+    settings = RetrievalSettings(
+        _env_file=None,
+        db_path=tmp_path,
+        limit=1,
+        candidate_limit=2,
     )
 
     report = run_eval(
@@ -416,7 +414,7 @@ def test_run_eval_scores_cases_with_no_hits(
         def score(self, query: str, texts: list[str]) -> list[float]:
             raise AssertionError("reranker should not run without candidates")
 
-    settings = Settings(retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path))
+    settings = RetrievalSettings(_env_file=None, db_path=tmp_path)
     report = run_eval(
         [_case([1])],
         settings,

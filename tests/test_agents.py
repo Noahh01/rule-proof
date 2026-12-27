@@ -14,7 +14,12 @@ from rule_proof.agents.clip_observer import (
 )
 from rule_proof.agents.clip_query_planner import CLIP_QUERY_PLANNER_PROMPT
 from rule_proof.agents.clip_verdict import CLIP_VERDICT_PROMPT, build_clip_verdict_prompt
-from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
+from rule_proof.agents.models import (
+    ClipFacts,
+    ClipReviewResult,
+    ClipRuleQueries,
+    ClipVerdict,
+)
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
@@ -28,7 +33,10 @@ from rule_proof.settings import (
     Settings,
     VideoSettings,
 )
-from rule_proof.workflows.clip_review import ClipReviewService
+from rule_proof.workflows.clip_review import (
+    ClipReviewInput,
+    ClipReviewService,
+)
 
 
 def _hit(
@@ -87,6 +95,24 @@ def test_agent_prompts_are_nfl_scoped() -> None:
     assert "NFL football play" in CLIP_OBSERVER_INSTRUCTIONS
     assert "NFL rulebook" in CLIP_QUERY_PLANNER_PROMPT
     assert "NFL rules" in CLIP_VERDICT_PROMPT
+
+
+def test_clip_review_input_accepts_question_and_clip_path(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+
+    review = ClipReviewInput(question="  Was it a catch?  ", clip_path=clip)
+
+    assert review.question == "Was it a catch?"
+    assert review.clip_path == clip
+
+
+def test_clip_review_input_requires_clip_path_and_question(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+
+    with pytest.raises(ValidationError):
+        ClipReviewInput(question="Was it a catch?")  # type: ignore[call-arg]
+    with pytest.raises(ValidationError, match="question must not be empty"):
+        ClipReviewInput(question="  ", clip_path=clip)
 
 
 def test_clip_facts_rejects_empty_facts() -> None:
@@ -295,6 +321,8 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    clip_path = tmp_path / "clip.mp4"
+    clip_path.write_bytes(b"video")
     frame = tmp_path / "frame_000001.jpg"
     _write_jpeg(frame)
     settings = Settings(
@@ -305,11 +333,22 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
             query_model="query/model",
             verdict_model="verdict/model",
         ),
+        retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path / "lancedb"),
         video=VideoSettings(_env_file=None),
     )
     calls: list[tuple[str, str]] = []
     agent_inputs: list[object] = []
     dependencies: list[object] = []
+    sampled: list[Path] = []
+
+    def fake_select(
+        source: Path,
+        output_dir: Path,
+        video_settings: VideoSettings,
+    ) -> list[SelectedFrame]:
+        assert video_settings == settings.video
+        sampled.append(source)
+        return [SelectedFrame(0, 0.0, frame)]
 
     def fake_run(self: object, *, input: object, **kwargs: object) -> SimpleNamespace:
         name = getattr(self, "name", "")
@@ -333,11 +372,25 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         raise AssertionError(f"unexpected agent: {name}")
 
     monkeypatch.setattr("agno.agent.Agent.run", fake_run)
+    monkeypatch.setattr(
+        "rule_proof.workflows.clip_review.select_major_frames",
+        fake_select,
+    )
     monkeypatch.setattr(RetrievalService, "retrieve", lambda self, queries: [_hit()])
 
-    verdict = ClipReviewService(settings).review("question", [SelectedFrame(0, 0.0, frame)])
+    service = ClipReviewService(
+        llm=settings.llm,
+        retrieval=settings.retrieval,
+        video=settings.video,
+    )
+    result = service.review("question", clip_path)
 
-    assert verdict == ClipVerdict(verdict="Penalty", reason="reason")
+    assert isinstance(result, ClipReviewResult)
+    assert result.verdict == ClipVerdict(verdict="Penalty", reason="reason")
+    assert sampled == [clip_path]
+    assert len(result.frames) == 1
+    assert result.frames[0].timestamp == 0.0
+    assert result.frames[0].data_url.startswith("data:image/jpeg;base64,")
     assert calls == [
         ("clip_observer", "observer/model"),
         ("clip_query_planner", "query/model"),

@@ -53,3 +53,17 @@ class ClipVerdict(BaseModel):
 
     verdict: VerdictLabel
     reason: str
+
+
+class ClipEvidenceFrame(BaseModel):
+    """Sampled evidence frame returned to the client."""
+
+    timestamp: float
+    data_url: str
+
+
+class ClipReviewResult(BaseModel):
+    """Workflow result containing the verdict and sampled evidence."""
+
+    verdict: ClipVerdict
+    frames: list[ClipEvidenceFrame]

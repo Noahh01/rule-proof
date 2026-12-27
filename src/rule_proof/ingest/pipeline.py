@@ -4,11 +4,20 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
+import lancedb
+
 from rule_proof.ingest.chunking import build_chunker, chunk_pages
 from rule_proof.ingest.pdf import extract_pages
 from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.services.storage import ChunkRecord, DocumentRecord, write_chunks, write_documents
-from rule_proof.settings import Settings
+from rule_proof.services.storage import (
+    DOCUMENTS_TABLE,
+    TABLE_NAME,
+    ChunkRecord,
+    DocumentRecord,
+    write_chunks,
+    write_documents,
+)
+from rule_proof.settings import IngestSettings, RetrievalSettings
 
 
 def _default_title(pdf_path: Path) -> str:
@@ -16,12 +25,19 @@ def _default_title(pdf_path: Path) -> str:
     return re.sub(r"[-_\s]+", " ", pdf_path.stem).strip()
 
 
-def ingest_pdf(pdf_path: Path, settings: Settings, *, title: str | None = None) -> int:
+def ingest_pdf(
+    pdf_path: Path,
+    retrieval: RetrievalSettings,
+    ingest: IngestSettings,
+    *,
+    title: str | None = None,
+) -> int:
     """Ingest a PDF into the local LanceDB document and chunk tables and return the chunk count.
 
     Args:
         pdf_path: Path to the source PDF.
-        settings: Application settings for embedding, chunking, and storage.
+        retrieval: Embedding model and local store settings.
+        ingest: Chunking settings.
         title: Optional human-readable document title.
 
     Returns:
@@ -31,10 +47,10 @@ def ingest_pdf(pdf_path: Path, settings: Settings, *, title: str | None = None) 
         ValueError: If no text can be extracted from the PDF.
     """
     pages = extract_pages(pdf_path)
-    embedder = Embedder.load(settings.retrieval.embedding_model)
+    embedder = Embedder.load(retrieval.embedding_model)
     chunker = build_chunker(
         embedder.model.tokenizer,
-        chunk_size=settings.ingest.chunk_size,
+        chunk_size=ingest.chunk_size,
     )
     chunks = chunk_pages(pages, chunker)
     if not chunks:
@@ -61,6 +77,39 @@ def ingest_pdf(pdf_path: Path, settings: Settings, *, title: str | None = None) 
         )
         for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
     ]
-    write_documents(settings.retrieval.db_path, [document])
-    write_chunks(settings.retrieval.db_path, records)
+    write_documents(retrieval.db_path, [document])
+    write_chunks(retrieval.db_path, records)
     return len(records)
+
+
+def _stored_rulebook_exists(db_path: Path) -> bool:
+    """Return whether both rulebook tables exist and contain rows."""
+    db = lancedb.connect(db_path)
+    tables = set(db.list_tables().tables)
+    if TABLE_NAME not in tables or DOCUMENTS_TABLE not in tables:
+        return False
+    return (
+        db.open_table(TABLE_NAME).count_rows() > 0
+        and db.open_table(DOCUMENTS_TABLE).count_rows() > 0
+    )
+
+
+def ensure_rulebook_ingested(retrieval: RetrievalSettings, ingest: IngestSettings) -> int:
+    """Ingest the configured rulebook when the local store is missing.
+
+    Args:
+        retrieval: Local store and embedding settings.
+        ingest: PDF path, title, and chunking settings.
+
+    Returns:
+        Number of chunks ingested, or 0 when the store already has rows.
+
+    Raises:
+        FileNotFoundError: If ingestion is needed but the PDF path does not exist.
+    """
+    if _stored_rulebook_exists(retrieval.db_path):
+        return 0
+    pdf_path = ingest.pdf_path
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"Rulebook PDF not found: {pdf_path}")
+    return ingest_pdf(pdf_path, retrieval, ingest, title=ingest.title)

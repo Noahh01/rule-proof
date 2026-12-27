@@ -1,15 +1,12 @@
 from pathlib import Path
 
-import cv2
-import numpy as np
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from rule_proof.agents.models import ClipVerdict
-from rule_proof.services.video_processor import (
-    SelectedFrame,
-    VideoProcessingError,
-    VideoSettings,
+from rule_proof.agents.models import (
+    ClipEvidenceFrame,
+    ClipReviewResult,
+    ClipVerdict,
 )
 from rule_proof.settings import RetrievalSettings, Settings
 from rule_proof.ui import components, runtime
@@ -96,12 +93,12 @@ def test_step_header_and_section_header_escape_text() -> None:
 
 
 def test_gallery_html_renders_timestamped_frames() -> None:
-    thumbnail = runtime.FrameThumbnail(
+    frame = ClipEvidenceFrame(
         timestamp=0.5,
         data_url="data:image/jpeg;base64,abc",
     )
 
-    rendered = components.gallery_html((thumbnail,))
+    rendered = components.gallery_html((frame,))
 
     assert "data:image/jpeg;base64,abc" in rendered
     assert "0.50s" in rendered
@@ -172,7 +169,12 @@ def test_report_markdown_includes_verdict_reason_citations_and_frames() -> None:
 def test_save_uploaded_clip_sanitizes_name_and_writes_bytes(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
 
-    path = runtime.save_uploaded_clip("../../My Clip (1).mp4", b"clip-bytes", settings, "review-1")
+    path = runtime.save_uploaded_clip(
+        "../../My Clip (1).mp4",
+        b"clip-bytes",
+        settings.retrieval,
+        "review-1",
+    )
 
     assert path == tmp_path / "uploads" / "review-1" / "My_Clip_1.mp4"
     assert path.read_bytes() == b"clip-bytes"
@@ -182,92 +184,52 @@ def test_save_uploaded_clip_rejects_bad_input(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
 
     with pytest.raises(ValueError, match="Unsupported video format"):
-        runtime.save_uploaded_clip("clip.avi", b"clip", settings, "review-1")
+        runtime.save_uploaded_clip("clip.avi", b"clip", settings.retrieval, "review-1")
     with pytest.raises(ValueError, match="empty"):
-        runtime.save_uploaded_clip("clip.mp4", b"", settings, "review-1")
+        runtime.save_uploaded_clip("clip.mp4", b"", settings.retrieval, "review-1")
 
 
-class _FakeReviewService:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, list[SelectedFrame]]] = []
-
-    def review(self, question: str, frames: list[SelectedFrame]) -> ClipVerdict:
-        self.calls.append((question, frames))
-        return ClipVerdict(
-            verdict="Penalty",
-            reason="Forcible contact [rules.pdf p. 12].",
-        )
-
-
-def test_run_review_reports_progress_and_builds_thumbnails(
+def test_run_review_reports_progress_and_returns_backend_frames(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = _settings(tmp_path)
     clip_path = tmp_path / "clip.mp4"
     clip_path.write_bytes(b"video")
-    frame_path = tmp_path / "frame.jpg"
-    image = np.zeros((90, 160, 3), dtype=np.uint8)
-    image[:, :] = (30, 120, 220)
-    cv2.imwrite(str(frame_path), image)
-    frames = [SelectedFrame(index=0, timestamp=1.25, path=frame_path)]
-    seen_dirs: list[Path] = []
+    frames = [ClipEvidenceFrame(timestamp=1.25, data_url="data:image/jpeg;base64,abc")]
+    result = ClipReviewResult(
+        verdict=ClipVerdict(
+            verdict="Penalty",
+            reason="Forcible contact [rules.pdf p. 12].",
+        ),
+        frames=frames,
+    )
+    calls: list[tuple[str, Path, object]] = []
 
-    def fake_select(
-        source: Path,
-        output_dir: Path,
-        video_settings: VideoSettings,
-    ) -> list[SelectedFrame]:
-        assert source == clip_path
-        assert video_settings == settings.video
-        seen_dirs.append(output_dir)
-        return frames
+    def fake_request(question: str, source: Path, agentos: object) -> ClipReviewResult:
+        assert agentos == settings.agentos
+        calls.append((question, source, agentos))
+        return result
 
-    monkeypatch.setattr(runtime, "select_major_frames", fake_select)
-    service = _FakeReviewService()
+    monkeypatch.setattr(runtime, "request_review", fake_request)
     progress: list[str] = []
 
     outcome = runtime.run_review(
         "Was there a foul?",
         clip_path,
-        settings=settings,
-        service=service,
-        review_id="review-1",
+        agentos=settings.agentos,
         on_progress=progress.append,
     )
 
-    assert seen_dirs == [tmp_path / "frames" / "review-1"]
-    assert service.calls == [("Was there a foul?", frames)]
-    assert len(progress) == 3
-    assert outcome.verdict.verdict == "Penalty"
+    assert calls == [("Was there a foul?", clip_path, settings.agentos)]
+    assert len(progress) == 2
+    assert outcome.verdict == result.verdict
     assert outcome.question == "Was there a foul?"
     assert outcome.clip_path == clip_path
     assert outcome.frames == tuple(frames)
-    assert len(outcome.thumbnails) == 1
-    assert outcome.thumbnails[0].timestamp == 1.25
-    assert outcome.thumbnails[0].data_url.startswith("data:image/jpeg;base64,")
 
 
-def test_run_review_raises_when_no_frames_selected(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = _settings(tmp_path)
-    clip_path = tmp_path / "clip.mp4"
-    clip_path.write_bytes(b"video")
-    monkeypatch.setattr(runtime, "select_major_frames", lambda *_: [])
-
-    with pytest.raises(VideoProcessingError, match="No key frames"):
-        runtime.run_review(
-            "Was there a foul?",
-            clip_path,
-            settings=settings,
-            service=_FakeReviewService(),
-            review_id="review-1",
-        )
-
-
-def test_app_renders_landing_state_and_validates_empty_upload() -> None:
+def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
 
     assert not at.exception
@@ -275,10 +237,11 @@ def test_app_renders_landing_state_and_validates_empty_upload() -> None:
     assert at.pills[0].label == "Preset questions"
     assert len(at.text_area) == 0
     assert at.button[0].label == "Review clip"
+    assert at.button[0].disabled
 
     at.run()
-    at.button[0].click().run()
     assert not at.exception
+    assert at.button[0].disabled
 
 
 def test_preset_pills_cover_common_questions_without_free_text() -> None:

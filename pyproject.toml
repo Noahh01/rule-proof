@@ -5,8 +5,9 @@ description = "Rulebook-grounded clip review and verdicts with citations"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "agno>=3.3.5",
+    "agno[os]>=3.3.5",
     "chonkie>=1.7.0",
+    "httpx>=0.29.0",
     "lancedb>=0.42.1",
     "openai>=3.74.1",
     "opencv-python-headless>=5.1.0.95",
@@ -15,11 +16,7 @@ dependencies = [
     "pypdf>=7.4.2",
     "pyyaml>=6.0.5",
     "sentence-transformers>=6.3.0",
-    "typer>=0.29.5",
 ]
-
-[project.scripts]
-rule-proof = "rule_proof.__main__:main"
 
 [project.optional-dependencies]
 ui = [

@@ -4,7 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from rule_proof.ui.runtime import FrameThumbnail
+from rule_proof.agents.models import ClipEvidenceFrame
 
 _ACCENT_COLOR = "#6FB6FF"
 _NEUTRAL_COLOR = "#93A4B8"
@@ -285,11 +285,11 @@ def hero_html() -> str:
     return (
         '<section class="rp-hero">'
         "<h1>Review the clip.<br>Check the rulebook.</h1>"
-        '<p class="rp-hero__sub">Upload a clip and pick a question. rule-proof selects '
-        "key frames, observes the visible facts, retrieves relevant NFL rulebook passages, "
+        '<p class="rp-hero__sub">Upload a clip and pick a question. rule-proof samples '
+        "evidence frames, observes the visible facts, retrieves relevant NFL rulebook passages, "
         "and returns a cited verdict. Currently scoped to the NFL rulebook.</p>"
         '<ul class="rp-hero__points">'
-        "<li>Key frames selected locally</li>"
+        "<li>Evidence frames sampled across the clip</li>"
         "<li>NFL rulebook passages retrieved locally</li>"
         "<li>Verdicts cite supporting pages</li>"
         "</ul></section>"
@@ -371,31 +371,31 @@ def verdict_html(verdict: str, question: str) -> str:
     )
 
 
-def gallery_html(thumbnails: Sequence[FrameThumbnail]) -> str:
+def gallery_html(frames: Sequence[ClipEvidenceFrame]) -> str:
     """Render selected evidence frames as a thumbnail gallery.
 
     Args:
-        thumbnails: Frame previews with timestamps and data URLs.
+        frames: Evidence frames with timestamps and data URLs.
 
     Returns:
         Safe HTML fragment.
     """
-    if not thumbnails:
+    if not frames:
         return (
             '<div class="rp-callout"><strong>No evidence frames</strong>'
             "<p>No frames were selected for this clip.</p></div>"
         )
-    frames: list[str] = []
-    for thumbnail in thumbnails:
-        timestamp = format_timestamp(thumbnail.timestamp)
+    items: list[str] = []
+    for frame in frames:
+        timestamp = format_timestamp(frame.timestamp)
         alt = html.escape(f"Selected clip frame at {timestamp}", quote=False)
-        frames.append(
+        items.append(
             '<figure class="rp-frame">'
-            f'<img src="{thumbnail.data_url}" alt="{alt}" loading="lazy">'
+            f'<img src="{frame.data_url}" alt="{alt}" loading="lazy">'
             f'<figcaption class="rp-frame__time">{timestamp}</figcaption>'
             "</figure>"
         )
-    return f'<div class="rp-gallery">{"".join(frames)}</div>'
+    return f'<div class="rp-gallery">{"".join(items)}</div>'
 
 
 def error_html(message: str, *, title: str = "Review could not run") -> str:
