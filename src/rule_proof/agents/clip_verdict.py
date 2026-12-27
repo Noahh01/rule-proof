@@ -18,20 +18,22 @@ CLIP_VERDICT_PROMPT = (
     "- Fumble questions: Fumble or No fumble.\n"
     "- First-down questions: First down or No first down.\n"
     "Use the affirmative label when the facts clearly establish all required rule "
-    "elements and no exception or permissible act applies. Use the negative label when "
-    "the facts clearly negate a required element or clearly establish an exception or "
-    "permissible act. Use Insufficient evidence when a decisive fact needed to "
-    "evaluate an element or exception is missing or unclear; do not resolve missing "
-    "facts by assuming either outcome.\n\n"
-    "reason: concise, stating the rule's required element(s) and the visible clip "
-    "fact(s) that meet or fail them, citing the supporting page(s) from RULEBOOK "
-    "CONTEXT in the form [2026 NFL Rulebook p. 33] or [2026 NFL Rulebook pp. 33-35]. "
-    "For penalty questions, name the specific penalty and yardage when supported by "
-    "RULEBOOK CONTEXT. If Insufficient evidence, name the missing decisive fact. "
-    "Refer to participants using the team, role, and number given in CLIP FACTS "
-    'whenever available (for example, "Saints receiver #11" or "Rams defender #23"); '
-    "otherwise use a clear descriptor and never guess or invent names. No timestamps "
-    "or filler."
+    "elements and no exception or permissible act is clearly established. Use the "
+    "negative label when the facts clearly negate a required element or clearly "
+    "establish an exception or permissible act. Use Insufficient evidence only when a "
+    "required element itself is genuinely missing or unclear, not merely because an "
+    "exception or permissible act is unproven. Do not resolve missing required "
+    "elements by assuming either outcome, and do not turn an unproven exception into "
+    "Insufficient evidence when the required elements are otherwise clearly met.\n\n"
+    "reason: Begin with the verdict label followed by a colon. Concisely state the "
+    "rule's required element(s) and the visible clip fact(s) that meet, fail, or leave "
+    "them unclear, citing the supporting page(s) from RULEBOOK CONTEXT in the form "
+    "[2026 NFL Rulebook p. 33] or [2026 NFL Rulebook pp. 33-35]. For penalty questions, "
+    "name the specific penalty and yardage when supported by RULEBOOK CONTEXT. If "
+    "Insufficient evidence, name the missing required-element fact. Refer to "
+    "participants using the team, role, and number given in CLIP FACTS whenever "
+    'available (for example, "Saints receiver #11" or "Rams defender #23"); otherwise '
+    "use a clear descriptor and never guess or invent names. No timestamps or filler."
 )
 
 
@@ -48,6 +50,10 @@ def build_clip_verdict_agent(model: OpenAIChat) -> Agent:
         name="clip_verdict",
         model=model,
         instructions=[CLIP_VERDICT_PROMPT],
+        expected_output=(
+            "A verdict label and a concise reason that begins with that label and supports "
+            "it using only the observed clip facts and cited rulebook context."
+        ),
         output_schema=ClipVerdict,
         telemetry=False,
     )

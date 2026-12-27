@@ -97,6 +97,11 @@ def test_agent_prompts_are_nfl_scoped() -> None:
     assert "NFL rules" in CLIP_VERDICT_PROMPT
 
 
+def test_verdict_prompt_requires_label_and_does_not_infer_exceptions() -> None:
+    assert "Begin with the verdict label followed by a colon" in CLIP_VERDICT_PROMPT
+    assert "not merely because an exception or permissible act is unproven" in CLIP_VERDICT_PROMPT
+
+
 def test_clip_review_input_accepts_question_and_clip_path(tmp_path: Path) -> None:
     clip = tmp_path / "clip.mp4"
 
