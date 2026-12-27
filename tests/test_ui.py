@@ -286,7 +286,7 @@ def test_preset_pills_cover_common_questions_without_free_text() -> None:
 
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
 
-    at.pills[0].set_value("Was this a hip-drop tackle?").run()
-    assert at.pills[0].value == "Was this a hip-drop tackle?"
+    at.pills[0].set_value("Was it a hip-drop tackle?").run()
+    assert at.pills[0].value == "Was it a hip-drop tackle?"
     assert len(at.text_area) == 0
     assert not at.exception
