@@ -285,10 +285,9 @@ def hero_html() -> str:
     return (
         '<section class="rp-hero">'
         "<h1>Review the clip.<br>Check the rulebook.</h1>"
-        '<p class="rp-hero__sub">Upload a clip and ask a question. rule-proof selects '
+        '<p class="rp-hero__sub">Upload a clip and pick a question. rule-proof selects '
         "key frames, observes the visible facts, retrieves relevant NFL rulebook passages, "
-        "and returns Penalty, No penalty, or Insufficient evidence with page citations. "
-        "Currently scoped to the NFL rulebook.</p>"
+        "and returns a cited verdict. Currently scoped to the NFL rulebook.</p>"
         '<ul class="rp-hero__points">'
         "<li>Key frames selected locally</li>"
         "<li>NFL rulebook passages retrieved locally</li>"

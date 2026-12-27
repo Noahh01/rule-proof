@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 
 RESULT_KEY = "review_result"
 QUESTION_KEY = "review_question"
-PRESET_KEY = "preset_question"
 UPLOAD_KEY = "uploaded_clip"
 
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
@@ -37,21 +36,10 @@ def _init_state() -> None:
     st.session_state.setdefault(QUESTION_KEY, DEFAULT_QUESTION)
 
 
-def _apply_preset() -> None:
-    selected = st.session_state.get(PRESET_KEY)
-    if isinstance(selected, str) and selected:
-        st.session_state[QUESTION_KEY] = selected
-
-
-def _clear_preset() -> None:
-    st.session_state[PRESET_KEY] = None
-
-
 def _start_new_review() -> None:
     outcome = st.session_state.pop(RESULT_KEY, None)
-    if isinstance(outcome, runtime.ReviewOutcome):
+    if isinstance(outcome, runtime.ReviewOutcome) and outcome.question in PRESET_QUESTIONS:
         st.session_state[QUESTION_KEY] = outcome.question
-    st.session_state[PRESET_KEY] = None
 
 
 def _review_error(exc: Exception) -> tuple[str, str]:
@@ -104,23 +92,16 @@ def _render_question_step() -> None:
     st.html(
         components.step_header_html(
             "02",
-            "Ask your question",
-            "Pick a preset or write your own. The review checks the clip's visible facts "
-            "against the NFL rulebook.",
+            "Pick a question",
+            "Choose what the review should check. The review checks the clip's visible "
+            "facts against the NFL rulebook.",
         )
     )
     st.pills(
         "Preset questions",
         PRESET_QUESTIONS,
-        key=PRESET_KEY,
-        on_change=_apply_preset,
-        wrap=True,
-    )
-    st.text_area(
-        "Your question",
         key=QUESTION_KEY,
-        on_change=_clear_preset,
-        height=110,
+        wrap=True,
     )
 
 
@@ -149,11 +130,11 @@ def _render_form(settings: Settings) -> None:
     if not analyze:
         return
 
-    question = str(st.session_state.get(QUESTION_KEY, "")).strip()
+    question = str(st.session_state.get(QUESTION_KEY) or "").strip()
     if not question:
         st.html(
             components.error_html(
-                "Enter a question or choose a preset.",
+                "Choose a question.",
                 title="Missing question",
             )
         )

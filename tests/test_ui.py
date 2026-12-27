@@ -13,7 +13,7 @@ from rule_proof.services.video_processor import (
 )
 from rule_proof.settings import RetrievalSettings, Settings
 from rule_proof.ui import components, runtime
-from rule_proof.ui.presets import DEFAULT_QUESTION
+from rule_proof.ui.presets import DEFAULT_QUESTION, PRESET_QUESTIONS
 
 APP_PATH = Path(__file__).parents[1] / "src" / "rule_proof" / "ui" / "app.py"
 
@@ -271,8 +271,9 @@ def test_app_renders_landing_state_and_validates_empty_upload() -> None:
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
 
     assert not at.exception
-    assert at.text_area[0].value == DEFAULT_QUESTION
+    assert at.pills[0].value == DEFAULT_QUESTION
     assert at.pills[0].label == "Preset questions"
+    assert len(at.text_area) == 0
     assert at.button[0].label == "Review clip"
 
     at.run()
@@ -280,13 +281,12 @@ def test_app_renders_landing_state_and_validates_empty_upload() -> None:
     assert not at.exception
 
 
-def test_preset_pill_fills_question_and_custom_edit_clears_preset() -> None:
+def test_preset_pills_cover_common_questions_without_free_text() -> None:
+    assert "Is this a touchdown?" in PRESET_QUESTIONS
+
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
 
     at.pills[0].set_value("Was this a hip-drop tackle?").run()
-    assert at.text_area[0].value == "Was this a hip-drop tackle?"
-
-    at.text_area[0].set_value("Was the receiver defenseless?").run()
-    assert at.text_area[0].value == "Was the receiver defenseless?"
-    assert at.pills[0].value is None
+    assert at.pills[0].value == "Was this a hip-drop tackle?"
+    assert len(at.text_area) == 0
     assert not at.exception

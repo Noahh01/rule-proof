@@ -193,13 +193,6 @@
   background: var(--rp-line);
 }
 
-.st-key-review_question textarea {
-  height: 110px;
-  min-height: 110px;
-  max-height: 110px;
-  resize: none;
-}
-
 .st-key-review-button button {
   min-height: 3.2rem;
   border: 1px solid var(--rp-accent);
