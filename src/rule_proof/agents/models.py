@@ -33,8 +33,23 @@ class ClipRuleQueries(BaseModel):
         return queries
 
 
-class ClipVerdict(BaseModel):
-    """Structured penalty verdict for a clip review."""
+VerdictLabel = Literal[
+    "Penalty",
+    "No penalty",
+    "Touchdown",
+    "No touchdown",
+    "Catch",
+    "Incomplete pass",
+    "Fumble",
+    "No fumble",
+    "First down",
+    "No first down",
+    "Insufficient evidence",
+]
 
-    verdict: Literal["Penalty", "No penalty", "Insufficient evidence"]
+
+class ClipVerdict(BaseModel):
+    """Structured verdict for a clip review."""
+
+    verdict: VerdictLabel
     reason: str

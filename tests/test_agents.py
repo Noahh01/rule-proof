@@ -8,10 +8,12 @@ from agno.models.message import Message
 from pydantic import SecretStr, ValidationError
 
 from rule_proof.agents.clip_observer import (
+    CLIP_OBSERVER_INSTRUCTIONS,
     CLIP_OBSERVER_QUESTION,
     build_clip_observer_message,
 )
-from rule_proof.agents.clip_verdict import build_clip_verdict_prompt
+from rule_proof.agents.clip_query_planner import CLIP_QUERY_PLANNER_PROMPT
+from rule_proof.agents.clip_verdict import CLIP_VERDICT_PROMPT, build_clip_verdict_prompt
 from rule_proof.agents.models import ClipFacts, ClipRuleQueries, ClipVerdict
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.multi_query import merge_query_hits
@@ -81,6 +83,12 @@ def test_build_observer_message_rejects_empty_frames() -> None:
         build_clip_observer_message([])
 
 
+def test_agent_prompts_are_nfl_scoped() -> None:
+    assert "NFL football play" in CLIP_OBSERVER_INSTRUCTIONS
+    assert "NFL rulebook" in CLIP_QUERY_PLANNER_PROMPT
+    assert "NFL rules" in CLIP_VERDICT_PROMPT
+
+
 def test_clip_facts_rejects_empty_facts() -> None:
     with pytest.raises(ValidationError, match="must not be empty"):
         ClipFacts(facts="  ")
@@ -113,6 +121,28 @@ def test_clip_rule_queries_normalizes_and_deduplicates_queries() -> None:
 def test_clip_rule_queries_rejects_empty_queries() -> None:
     with pytest.raises(ValidationError, match="at least one non-empty query"):
         ClipRuleQueries(queries=["  "])
+
+
+def test_clip_verdict_accepts_supported_labels() -> None:
+    for label in (
+        "Penalty",
+        "No penalty",
+        "Touchdown",
+        "No touchdown",
+        "Catch",
+        "Incomplete pass",
+        "Fumble",
+        "No fumble",
+        "First down",
+        "No first down",
+        "Insufficient evidence",
+    ):
+        assert ClipVerdict(verdict=label, reason="reason").verdict == label
+
+
+def test_clip_verdict_rejects_unknown_label() -> None:
+    with pytest.raises(ValidationError):
+        ClipVerdict(verdict="Maybe", reason="reason")
 
 
 def test_format_context_includes_title_and_pages() -> None:
