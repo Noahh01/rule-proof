@@ -63,15 +63,17 @@ def _render_clip_step() -> _UploadedClip | None:
         components.step_header_html(
             "01",
             "Choose a clip",
-            "Upload an NFL clip. The backend samples evidence frames across the clip.",
+            "Upload one NFL clip. The backend samples evidence frames across the clip.",
         )
     )
-    uploaded = st.file_uploader(
-        "Upload a clip",
-        type=list(VIDEO_TYPES),
-        key=UPLOAD_KEY,
-        label_visibility="collapsed",
-    )
+    with st.container(key="clip-upload"):
+        uploaded = st.file_uploader(
+            "Upload one clip",
+            type=list(VIDEO_TYPES),
+            accept_multiple_files=False,
+            key=UPLOAD_KEY,
+            label_visibility="collapsed",
+        )
     if uploaded is not None:
         data = uploaded.getvalue()
         with st.container(key="clip-preview"):

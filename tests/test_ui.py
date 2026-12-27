@@ -236,6 +236,7 @@ def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
     assert at.pills[0].value == DEFAULT_QUESTION
     assert at.pills[0].label == "Preset questions"
     assert len(at.text_area) == 0
+    assert not at.file_uploader[0].accept_multiple_files
     assert at.button[0].label == "Review clip"
     assert at.button[0].disabled
 

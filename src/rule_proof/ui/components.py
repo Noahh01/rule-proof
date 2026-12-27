@@ -28,8 +28,11 @@ _ICON_HELP = (
 )
 _ICON_MARK = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" fill="none" '
-    'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" '
+    'stroke="url(#rp-grad)" stroke-width="2.2" stroke-linecap="round" '
     'stroke-linejoin="round" aria-hidden="true">'
+    '<defs><linearGradient id="rp-grad" x1="2" y1="2" x2="26" y2="26" '
+    'gradientUnits="userSpaceOnUse"><stop stop-color="#6FB6FF"/>'
+    '<stop offset="1" stop-color="#8B8CFF"/></linearGradient></defs>'
     '<path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9"/>'
     '<path d="M19 4h3.5A1.5 1.5 0 0 1 24 5.5V9"/>'
     '<path d="M24 19v3.5a1.5 1.5 0 0 1-1.5 1.5H19"/>'
@@ -289,9 +292,9 @@ def hero_html() -> str:
         "evidence frames, observes the visible facts, retrieves relevant NFL rulebook passages, "
         "and returns a cited verdict. Currently scoped to the NFL rulebook.</p>"
         '<ul class="rp-hero__points">'
-        "<li>Evidence frames sampled across the clip</li>"
-        "<li>NFL rulebook passages retrieved locally</li>"
-        "<li>Verdicts cite supporting pages</li>"
+        '<li class="rp-point rp-point--blue">Evidence frames sampled across the clip</li>'
+        '<li class="rp-point rp-point--violet">NFL rulebook passages retrieved</li>'
+        '<li class="rp-point rp-point--brass">Verdicts cite supporting pages</li>'
         "</ul></section>"
     )
 
@@ -307,9 +310,10 @@ def step_header_html(number: str, title: str, description: str) -> str:
     Returns:
         Safe HTML fragment.
     """
+    step_number = html.escape(number, quote=False)
     return (
         '<div class="rp-step">'
-        f'<span class="rp-step__num">{html.escape(number, quote=False)}</span>'
+        f'<span class="rp-step__num">{step_number}</span>'
         "<div>"
         f'<h2 class="rp-step__title">{html.escape(title, quote=False)}</h2>'
         f'<p class="rp-step__desc">{html.escape(description, quote=False)}</p>'

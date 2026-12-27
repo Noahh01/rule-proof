@@ -44,8 +44,8 @@ RETRIEVAL_DB_PATH=data/lancedb
 VIDEO_MAX_SECONDS=30
 ```
 
-All configuration lives in `src/rule_proof/settings.py`. CLI flags override the
-corresponding settings for that command.
+All configuration lives in `src/rule_proof/settings.py` and is loaded from `.env`
+and environment variables.
 
 The first retrieval run downloads the local embedding and reranker models from
 Hugging Face. After that, retrieval stays on your machine.
@@ -57,21 +57,7 @@ Put rulebook PDFs and clips under `data/` (gitignored). Call
 `IngestSettings`, and the document `title`. Re-ingesting replaces the local
 store at `RETRIEVAL_DB_PATH` (default `data/lancedb`).
 
-## Run the UI
-
-Start the AgentOS API first, then run the UI:
-
-```bash
-uv run streamlit run src/rule_proof/ui/app.py
-```
-
-The UI lets you upload an MP4, MOV, or WebM clip, pick a preset question, and
-review the cited verdict, sampled evidence frames, and reasoning. It saves the
-upload and sends the question and clip path to the AgentOS `clip-review`
-workflow, which extracts frames and returns evidence previews. Set
-`AGENTOS_BASE_URL` if the API is not at `http://127.0.0.1:7777`.
-
-## Run the AgentOS API
+## Run the backend (AgentOS API)
 
 Serve the clip-review workflow through AgentOS:
 
@@ -92,6 +78,20 @@ curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
   -F 'message={"question":"Should there have been a penalty?","clip_path":"/abs/path/clip.mp4"}' \
   -F stream=false
 ```
+
+## Run the UI
+
+Start the backend first, then run the UI:
+
+```bash
+uv run streamlit run src/rule_proof/ui/app.py
+```
+
+The UI lets you upload an MP4, MOV, or WebM clip, pick a preset question, and
+review the cited verdict, sampled evidence frames, and reasoning. It saves the
+upload and sends the question and clip path to the AgentOS `clip-review`
+workflow, which extracts frames and returns evidence previews. Set
+`AGENTOS_BASE_URL` if the API is not at `http://127.0.0.1:7777`.
 
 ## Evaluate retrieval
 
