@@ -131,46 +131,222 @@ def clip_meta_html(name: str, suffix: str, size_bytes: int) -> str:
     )
 
 
-def report_markdown(
+_REPORT_CSS = """
+:root {
+  --canvas: #07111f;
+  --surface: #0e1a2c;
+  --line: #223654;
+  --text: #f2f6fc;
+  --muted: #93a8c2;
+  --brass: #e8c468;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(800px 420px at 82% -8%, rgba(139, 140, 255, 0.16), transparent 62%),
+    var(--canvas);
+  color: var(--text);
+  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+}
+.report { max-width: 860px; margin: 0 auto; padding: 40px 24px 64px; }
+.rp-topbar { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; }
+.rp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 750;
+}
+.rp-brand__mark img { display: block; width: 30px; height: 30px; }
+.rp-brand__meta { color: var(--muted); font-size: 13px; }
+.rp-version {
+  padding: 3px 7px;
+  border: 1px solid rgba(139, 140, 255, 0.32);
+  border-radius: 6px;
+  background: rgba(139, 140, 255, 0.08);
+  color: #b9c9ff;
+  font: 11px ui-monospace, monospace;
+}
+.rp-verdict {
+  --rp-verdict-accent: #93a8c2;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 20px;
+  margin: 14px 0 30px;
+  padding: 24px 26px;
+  border: 1px solid color-mix(in srgb, var(--rp-verdict-accent) 35%, transparent);
+  border-left: 6px solid var(--rp-verdict-accent);
+  border-radius: 14px;
+  background:
+    linear-gradient(115deg, color-mix(in srgb, var(--rp-verdict-accent) 16%, transparent),
+      rgba(139, 140, 255, 0.06) 55%, transparent 78%),
+    var(--surface);
+}
+.rp-verdict--penalty { --rp-verdict-accent: #ff6b6b; }
+.rp-verdict--no-penalty { --rp-verdict-accent: #4ade80; }
+.rp-verdict--insufficient { --rp-verdict-accent: #fbbf24; }
+.rp-verdict__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--rp-verdict-accent) 15%, transparent);
+}
+.rp-verdict__icon img { display: block; width: 29px; height: 29px; }
+.rp-verdict__label {
+  margin: 0 0 6px;
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+}
+.rp-verdict__question { color: var(--muted); font-size: 14px; }
+.section-title {
+  margin: 28px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+.rp-rule-panel {
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+}
+.rp-reason p { margin: 0 0 12px; font-size: 15px; line-height: 1.7; }
+.rp-reason p:last-child { margin-bottom: 0; }
+.rp-citation {
+  display: inline;
+  padding: 1px 6px;
+  border: 1px solid rgba(232, 196, 104, 0.32);
+  border-radius: 5px;
+  background: rgba(232, 196, 104, 0.1);
+  color: #f2e3b7;
+  font: 500 0.84em ui-monospace, monospace;
+  white-space: nowrap;
+}
+.rp-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.rp-sources__label { color: var(--muted); font-size: 12px; font-weight: 600; }
+.rp-sources__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; font-size: 13px; }
+.meta-chip {
+  padding: 2px 7px;
+  border: 1px solid #31496b;
+  border-radius: 5px;
+  color: var(--muted);
+  font: 11px ui-monospace, monospace;
+}
+.frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.frame {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(111, 182, 255, 0.18);
+  border-radius: 10px;
+  background: var(--surface);
+  break-inside: avoid;
+}
+.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.frame figcaption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 5px;
+  background: rgba(5, 11, 22, 0.84);
+  color: var(--text);
+  font: 600 11px ui-monospace, monospace;
+}
+.empty { color: var(--muted); font-size: 13px; }
+.footer { margin-top: 36px; color: var(--muted); font-size: 12px; }
+@media print {
+  body { background: #fff; color: #111; }
+  .report { max-width: none; padding: 0; }
+  .rp-verdict, .rp-rule-panel { background: #fff; border-color: #bbb; color: #111; }
+  .rp-verdict__question, .rp-reason p, .rp-sources__label, .meta-chip, .footer { color: #333; }
+  .rp-citation { background: #f3f3f3; border-color: #aaa; color: #111; }
+}
+"""
+
+
+def report_html(
     *,
     question: str,
     verdict: str,
     reason: str,
     clip_name: str,
-    frame_timestamps: Sequence[float],
+    frames: Sequence[ClipEvidenceFrame],
+    version: str = "",
 ) -> str:
-    """Build a plain markdown report for one finished review.
+    """Build a self-contained HTML report for one finished review.
 
     Args:
         question: Question that was reviewed.
         verdict: Verdict label returned by the workflow.
         reason: Verdict reasoning text.
         clip_name: Name of the reviewed clip.
-        frame_timestamps: Timestamps of selected evidence frames.
+        frames: Evidence frames to embed in the report.
+        version: App version shown in the footer.
 
     Returns:
-        Markdown report text.
+        Complete HTML document text.
     """
-    lines = [
-        "# rule-proof NFL review",
-        "",
-        "- Rulebook: NFL rulebook",
-        f"- Clip: `{clip_name}`",
-        f"- Question: {question}",
-        f"- Verdict: **{verdict}**",
-        "",
-        "## Reasoning",
-        "",
-        reason.strip(),
-    ]
-    citations = extract_citations(reason)
-    if citations:
-        lines.extend(["", "## Cited pages", ""])
-        lines.extend(f"- {citation}" for citation in citations)
-    if frame_timestamps:
-        lines.extend(["", "## Evidence frames", ""])
-        lines.extend(f"- {format_timestamp(timestamp)}" for timestamp in frame_timestamps)
-    return "\n".join(lines).strip() + "\n"
+    escaped_clip = html.escape(clip_name, quote=False)
+    frame_items: list[str] = []
+    for frame in frames:
+        timestamp = format_timestamp(frame.timestamp)
+        alt = html.escape(f"Selected clip frame at {timestamp}", quote=False)
+        frame_items.append(
+            '<figure class="frame">'
+            f'<img src="{frame.data_url}" alt="{alt}">'
+            f"<figcaption>{timestamp}</figcaption>"
+            "</figure>"
+        )
+    frames_html = (
+        f'<div class="frames">{"".join(frame_items)}</div>'
+        if frame_items
+        else '<p class="empty">No evidence frames were returned for this clip.</p>'
+    )
+    footer = (
+        f"Generated with rule-proof v{html.escape(version, quote=False)}"
+        if version
+        else "Generated with rule-proof"
+    )
+    return (
+        "<!doctype html>"
+        '<html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>rule-proof NFL review — {escaped_clip}</title>"
+        f"<style>{_REPORT_CSS}</style></head>"
+        '<body><main class="report">'
+        f"{brand_html(meta='NFL rulebook review', version=version)}"
+        f"{verdict_html(verdict, question)}"
+        '<h2 class="section-title">Reasoning</h2>'
+        f"{rule_panel_html(reason)}"
+        '<h2 class="section-title">Evidence</h2>'
+        f'<div class="meta-row"><span class="meta-chip">{escaped_clip}</span>'
+        '<span class="meta-chip">NFL rulebook</span></div>'
+        f"{frames_html}"
+        f'<p class="footer">{footer}</p>'
+        "</main></body></html>"
+    )
 
 
 def extract_citations(text: str) -> tuple[str, ...]:
@@ -375,8 +551,8 @@ def verdict_html(verdict: str, question: str) -> str:
     )
 
 
-def gallery_html(frames: Sequence[ClipEvidenceFrame]) -> str:
-    """Render selected evidence frames as a thumbnail gallery.
+def carousel_html(frames: Sequence[ClipEvidenceFrame]) -> str:
+    """Render sampled evidence frames as a horizontal snap carousel.
 
     Args:
         frames: Evidence frames with timestamps and data URLs.
@@ -399,7 +575,52 @@ def gallery_html(frames: Sequence[ClipEvidenceFrame]) -> str:
             f'<figcaption class="rp-frame__time">{timestamp}</figcaption>'
             "</figure>"
         )
-    return f'<div class="rp-gallery">{"".join(items)}</div>'
+    return (
+        '<div class="rp-carousel" role="region" aria-label="Sampled evidence frames">'
+        f'<div class="rp-carousel__track">{"".join(items)}</div></div>'
+    )
+
+
+def loading_html() -> str:
+    """Render the animated review-in-progress panel.
+
+    Returns:
+        Safe HTML fragment.
+    """
+    return (
+        '<section class="rp-loading" role="status" aria-live="polite">'
+        '<span class="rp-loading__spinner" aria-hidden="true"></span>'
+        '<div class="rp-loading__copy">'
+        '<div class="rp-loading__title">Reviewing the clip</div>'
+        "<p>Sampling evidence frames, observing the clip, checking the NFL rulebook, and "
+        "writing the verdict. This can take a minute.</p>"
+        "</div>"
+        '<div class="rp-loading__stages" aria-hidden="true">'
+        '<span style="--rp-stage: 0">Sampling frames</span>'
+        '<span style="--rp-stage: 1">Observing the clip</span>'
+        '<span style="--rp-stage: 2">Checking the rulebook</span>'
+        '<span style="--rp-stage: 3">Writing the verdict</span>'
+        "</div>"
+        '<div class="rp-loading__bar" aria-hidden="true"><span></span></div>'
+        "</section>"
+        "<script>"
+        'requestAnimationFrame(() => document.querySelector(".rp-loading")'
+        '?.scrollIntoView({ behavior: "smooth", block: "center" }));'
+        "</script>"
+    )
+
+
+def scroll_to_top_html() -> str:
+    """Return a script that scrolls the view back to the top.
+
+    Returns:
+        HTML script fragment.
+    """
+    return (
+        "<script>"
+        'requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));'
+        "</script>"
+    )
 
 
 def error_html(message: str, *, title: str = "Review could not run") -> str:

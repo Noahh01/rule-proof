@@ -198,9 +198,9 @@ def run_review(
     Returns:
         Review outcome with verdict and sampled evidence frames.
     """
-    _notify(on_progress, "Sending the clip to the AgentOS workflow...")
+    _notify(on_progress, "Sending the clip for review...")
     result = request_review(question, clip_path, agentos)
-    _notify(on_progress, "Preparing the evidence gallery...")
+    _notify(on_progress, "Preparing the evidence frames...")
     return ReviewOutcome(
         verdict=result.verdict,
         question=question,

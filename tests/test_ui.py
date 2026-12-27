@@ -92,18 +92,19 @@ def test_step_header_and_section_header_escape_text() -> None:
     assert "3 selected frames" in section
 
 
-def test_gallery_html_renders_timestamped_frames() -> None:
+def test_carousel_html_renders_timestamped_frames() -> None:
     frame = ClipEvidenceFrame(
         timestamp=0.5,
         data_url="data:image/jpeg;base64,abc",
     )
 
-    rendered = components.gallery_html((frame,))
+    rendered = components.carousel_html((frame,))
 
+    assert "rp-carousel" in rendered
     assert "data:image/jpeg;base64,abc" in rendered
     assert "0.50s" in rendered
     assert 'alt="Selected clip frame at 0.50s"' in rendered
-    assert "No evidence frames" in components.gallery_html(())
+    assert "No evidence frames" in components.carousel_html(())
 
 
 def test_brand_and_verdict_icons_are_img_data_uris() -> None:
@@ -115,6 +116,17 @@ def test_brand_and_verdict_icons_are_img_data_uris() -> None:
     assert '<span class="rp-version">v0.1.0</span>' in brand
     assert '<img src="data:image/svg+xml;base64,' in verdict
     assert "<svg" not in verdict
+
+
+def test_loading_html_is_user_facing_and_hides_internal_names() -> None:
+    rendered = components.loading_html()
+
+    assert "Reviewing the clip" in rendered
+    assert "Sampling frames" in rendered
+    assert "Observing the clip" in rendered
+    assert "Checking the rulebook" in rendered
+    assert "Writing the verdict" in rendered
+    assert "AgentOS" not in rendered
 
 
 def test_error_html_escapes_message() -> None:
@@ -145,25 +157,34 @@ def test_clip_meta_html_escapes_name_and_shows_details() -> None:
     assert "5.0 MB" in rendered
 
 
-def test_report_markdown_includes_verdict_reason_citations_and_frames() -> None:
-    report = components.report_markdown(
+def test_report_html_includes_verdict_reason_citations_and_frames() -> None:
+    frames = (
+        ClipEvidenceFrame(timestamp=0.0, data_url="data:image/jpeg;base64,aaa"),
+        ClipEvidenceFrame(timestamp=1.25, data_url="data:image/jpeg;base64,bbb"),
+    )
+    report = components.report_html(
         question="Was there a foul?",
         verdict="Penalty",
         reason="Contact to the head [rules.pdf p. 12].",
         clip_name="clip1.mp4",
-        frame_timestamps=[0.0, 1.25],
+        frames=frames,
+        version="0.1.0",
     )
 
-    assert "# rule-proof NFL review" in report
-    assert "- Rulebook: NFL rulebook" in report
-    assert "- Question: Was there a foul?" in report
-    assert "- Verdict: **Penalty**" in report
-    assert "## Reasoning" in report
-    assert "## Cited pages" in report
-    assert "- rules.pdf p. 12" in report
-    assert "## Evidence frames" in report
-    assert "- 0.00s" in report
-    assert "- 1.25s" in report
+    assert report.startswith("<!doctype html>")
+    assert "rule-proof NFL review — clip1.mp4" in report
+    assert "Was there a foul?" in report
+    assert "Penalty" in report
+    assert "Reasoning" in report
+    assert "Contact to the head" in report
+    assert "rules.pdf p. 12" in report
+    assert "Evidence" in report
+    assert "data:image/jpeg;base64,aaa" in report
+    assert "data:image/jpeg;base64,bbb" in report
+    assert "0.00s" in report
+    assert "1.25s" in report
+    assert "Generated with rule-proof v0.1.0" in report
+    assert "@media print" in report
 
 
 def test_save_uploaded_clip_sanitizes_name_and_writes_bytes(tmp_path: Path) -> None:
@@ -243,6 +264,28 @@ def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
     at.run()
     assert not at.exception
     assert at.button[0].disabled
+
+
+def test_results_new_report_resets_review_state(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    outcome = runtime.ReviewOutcome(
+        verdict=ClipVerdict(verdict="Penalty", reason="Contact [rules.pdf p. 12]."),
+        question="Was it a catch?",
+        clip_path=clip,
+        frames=(ClipEvidenceFrame(timestamp=0.5, data_url="data:image/jpeg;base64,abc"),),
+    )
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.session_state["review_result"] = outcome
+    at.session_state["current_clip"] = clip
+    at.run()
+
+    assert [button.label for button in at.button] == ["New report"]
+
+    at.button[0].click().run()
+    assert "current_clip" not in at.session_state
+    assert at.pills[0].value == DEFAULT_QUESTION
+    assert [button.label for button in at.button] == ["Review clip"]
 
 
 def test_preset_pills_cover_common_questions_without_free_text() -> None:

@@ -18,8 +18,23 @@
 }
 
 .st-key-page {
+  position: relative;
+  isolation: isolate;
   max-width: 920px;
   margin-inline: auto;
+}
+
+.st-key-page::before {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(900px 520px at 82% -8%, rgba(139, 140, 255, 0.13), transparent 64%),
+    radial-gradient(720px 460px at 4% 56%, rgba(111, 182, 255, 0.08), transparent 66%),
+    radial-gradient(circle, rgba(111, 182, 255, 0.15) 1px, transparent 1.35px) 0 0 / 28px 28px,
+    radial-gradient(circle, rgba(139, 140, 255, 0.18) 1.2px, transparent 1.6px) 0 0 / 112px 112px;
+  content: "";
+  pointer-events: none;
 }
 
 .rp-topbar {
@@ -81,12 +96,9 @@
   height: 460px;
   background:
     radial-gradient(560px 300px at 82% 22%, rgba(139, 140, 255, 0.17), transparent 65%),
-    radial-gradient(460px 260px at 4% 78%, rgba(111, 182, 255, 0.1), transparent 68%),
-    linear-gradient(rgba(255, 255, 255, 0.024) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+    radial-gradient(460px 260px at 4% 78%, rgba(111, 182, 255, 0.1), transparent 68%);
   content: "";
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95), transparent 96%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent 92%);
   pointer-events: none;
 }
 
@@ -145,25 +157,34 @@
 }
 
 .rp-hero__points li::before {
-  width: 0.38rem;
-  height: 0.38rem;
+  width: 0.42rem;
+  height: 0.42rem;
   border-radius: 50%;
   content: "";
 }
 
 .rp-point--blue::before {
-  background: var(--rp-accent);
-  box-shadow: 0 0 10px rgba(111, 182, 255, 0.8);
+  background: #8ccbff;
+  box-shadow:
+    0 0 0 2px rgba(111, 182, 255, 0.22),
+    0 0 8px #6fb6ff,
+    0 0 16px rgba(111, 182, 255, 0.85);
 }
 
 .rp-point--violet::before {
-  background: var(--rp-violet);
-  box-shadow: 0 0 10px rgba(139, 140, 255, 0.8);
+  background: #a9aaff;
+  box-shadow:
+    0 0 0 2px rgba(139, 140, 255, 0.22),
+    0 0 8px #8b8cff,
+    0 0 16px rgba(139, 140, 255, 0.85);
 }
 
 .rp-point--brass::before {
-  background: var(--rp-brass);
-  box-shadow: 0 0 10px rgba(232, 196, 104, 0.75);
+  background: #f5d77f;
+  box-shadow:
+    0 0 0 2px rgba(232, 196, 104, 0.22),
+    0 0 8px #e8c468,
+    0 0 16px rgba(232, 196, 104, 0.85);
 }
 
 .st-key-workbench {
@@ -340,18 +361,29 @@
   outline-offset: 2px;
 }
 
-.st-key-new-review {
+.st-key-review-button button:disabled,
+.st-key-review-button button:disabled:hover,
+.st-key-review-button button:disabled:focus-visible {
+  border: 1px solid var(--rp-line-strong);
+  background: var(--rp-surface);
+  color: #b8c8dc;
+  opacity: 1;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.st-key-new-report {
   margin: 0.35rem 0 0.35rem 0.5rem;
 }
 
-.st-key-new-review button {
-  padding: 0.55rem 1rem;
+.st-key-new-report button {
+  padding: 0.55rem 0.9rem;
   border: 1px solid var(--rp-line-strong);
   background: transparent;
   color: var(--rp-text);
 }
 
-.st-key-new-review button:hover {
+.st-key-new-report button:hover {
   border-color: var(--rp-accent);
   background: transparent;
   color: var(--rp-accent);
@@ -522,21 +554,37 @@
   font-size: 0.72rem;
 }
 
-.rp-gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 0.75rem;
+.st-key-evidence-expander {
+  margin-top: 1.5rem;
+}
+
+.rp-carousel {
   margin-top: 0.85rem;
+  padding-bottom: 0.45rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-color: var(--rp-line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.rp-carousel__track {
+  display: flex;
+  gap: 0.75rem;
+  width: max-content;
+  padding: 0.1rem;
 }
 
 .rp-frame {
   position: relative;
+  flex: 0 0 clamp(220px, 34vw, 300px);
   margin: 0;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border: 1px solid rgba(111, 182, 255, 0.18);
   border-radius: 0.65rem;
   background: var(--rp-surface);
+  scroll-snap-align: start;
 }
 
 .rp-frame img {
@@ -613,6 +661,106 @@
   gap: 0.4rem;
 }
 
+.rp-loading {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1.1rem;
+  width: min(1080px, calc(100vw - 2rem));
+  margin: 1rem 0 1rem 50%;
+  padding: 1.4rem 1.5rem 1.25rem;
+  overflow: hidden;
+  border: 1px solid rgba(111, 182, 255, 0.28);
+  border-radius: 0.9rem;
+  background:
+    radial-gradient(420px 180px at 88% 0%, rgba(139, 140, 255, 0.14), transparent 68%),
+    var(--rp-surface);
+  transform: translateX(-50%);
+}
+
+.rp-loading__spinner {
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 3px solid rgba(111, 182, 255, 0.22);
+  border-top-color: var(--rp-accent);
+  border-radius: 50%;
+  animation: rp-spin 0.9s linear infinite;
+}
+
+.rp-loading__title {
+  margin-bottom: 0.2rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.rp-loading__copy p {
+  margin: 0;
+  color: var(--rp-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.rp-loading__stages {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.15rem;
+  font-family: var(--rp-mono);
+  font-size: 0.72rem;
+}
+
+.rp-loading__stages span {
+  color: var(--rp-text);
+  opacity: 0.35;
+  animation: rp-stage 3.2s ease-in-out infinite;
+  animation-delay: calc(var(--rp-stage) * 0.8s);
+}
+
+.rp-loading__bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(111, 182, 255, 0.12);
+}
+
+.rp-loading__bar span {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(111, 182, 255, 0), var(--rp-accent), var(--rp-violet));
+  animation: rp-loading-bar 1.5s ease-in-out infinite;
+}
+
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rp-stage {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  30%,
+  60% {
+    opacity: 1;
+  }
+}
+
+@keyframes rp-loading-bar {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
 .rp-callout {
   margin: 0.9rem 0;
   padding: 1rem 1.15rem;
@@ -670,5 +818,19 @@
 @media (prefers-reduced-motion: reduce) {
   .rp-verdict {
     animation: none;
+  }
+
+  .rp-loading__spinner,
+  .rp-loading__stages span,
+  .rp-loading__bar span {
+    animation: none;
+  }
+
+  .rp-loading__stages span {
+    opacity: 1;
+  }
+
+  .rp-loading__bar span {
+    width: 100%;
   }
 }
