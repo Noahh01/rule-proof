@@ -110,11 +110,12 @@ def test_gallery_html_renders_timestamped_frames() -> None:
 
 
 def test_brand_and_verdict_icons_are_img_data_uris() -> None:
-    brand = components.brand_html(meta="Clip review")
+    brand = components.brand_html(meta="Clip review", version="0.1.0")
     verdict = components.verdict_html("Penalty", "Was there a foul?")
 
     assert '<img src="data:image/svg+xml;base64,' in brand
     assert "<svg" not in brand
+    assert '<span class="rp-version">v0.1.0</span>' in brand
     assert '<img src="data:image/svg+xml;base64,' in verdict
     assert "<svg" not in verdict
 

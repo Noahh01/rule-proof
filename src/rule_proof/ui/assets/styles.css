@@ -56,6 +56,15 @@
   color: var(--rp-muted);
 }
 
+.rp-version {
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--rp-line-strong);
+  border-radius: 0.35rem;
+  color: var(--rp-muted);
+  font-family: var(--rp-mono);
+  font-size: 0.68rem;
+}
+
 .rp-hero {
   position: relative;
   padding: 2.4rem 0 2.7rem;

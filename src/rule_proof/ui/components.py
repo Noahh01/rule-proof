@@ -251,11 +251,12 @@ def rule_panel_html(reason: str) -> str:
     )
 
 
-def brand_html(*, meta: str = "") -> str:
+def brand_html(*, meta: str = "", version: str = "") -> str:
     """Return the top brand bar markup.
 
     Args:
         meta: Optional short context label shown beside the brand.
+        version: Optional app version shown as a subtle badge.
 
     Returns:
         Safe HTML fragment.
@@ -263,12 +264,15 @@ def brand_html(*, meta: str = "") -> str:
     meta_html = (
         f'<span class="rp-brand__meta">{html.escape(meta, quote=False)}</span>' if meta else ""
     )
+    version_html = (
+        f'<span class="rp-version">v{html.escape(version, quote=False)}</span>' if version else ""
+    )
     mark = _svg_img(_ICON_MARK, _ACCENT_COLOR)
     return (
         '<header class="rp-topbar">'
         f'<div class="rp-brand"><span class="rp-brand__mark">{mark}</span>'
         "<span>rule-proof</span></div>"
-        f"{meta_html}</header>"
+        f"{meta_html}{version_html}</header>"
     )
 
 

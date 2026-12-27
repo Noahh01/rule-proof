@@ -5,6 +5,7 @@ from typing import Protocol
 import streamlit as st
 from openai import OpenAIError
 
+from rule_proof import __version__
 from rule_proof.retrieval.service import NoRulebookResultsError
 from rule_proof.services.video_processor import VideoProcessingError
 from rule_proof.settings import Settings
@@ -211,7 +212,7 @@ def _render_form(settings: Settings) -> None:
 def _render_results(outcome: runtime.ReviewOutcome) -> None:
     header_col, action_col = st.columns([4.5, 1.25], vertical_alignment="center")
     with header_col:
-        st.html(components.brand_html(meta="NFL rulebook review"))
+        st.html(components.brand_html(meta="NFL rulebook review", version=__version__))
     with action_col:
         if st.button("New review", key="new-review", icon=":material/add:", width="stretch"):
             _start_new_review()
@@ -273,7 +274,7 @@ def main() -> None:
         if isinstance(outcome, runtime.ReviewOutcome):
             _render_results(outcome)
         else:
-            st.html(components.brand_html(meta="NFL rulebook clip review"))
+            st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
             st.html(components.hero_html())
             _render_form(settings)
 
