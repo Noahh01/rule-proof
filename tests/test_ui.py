@@ -127,6 +127,7 @@ def test_loading_html_is_user_facing_and_hides_internal_names() -> None:
     assert "Checking the rulebook" in rendered
     assert "Writing the verdict" in rendered
     assert "AgentOS" not in rendered
+    assert "st-key-review-button button" in rendered
 
 
 def test_error_html_escapes_message() -> None:

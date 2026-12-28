@@ -175,6 +175,7 @@ def _render_form(
             disabled=(uploaded is None and current_clip is None) or not question,
         )
 
+    error_slot = st.empty()
     if not analyze:
         return
 
@@ -189,12 +190,14 @@ def _render_form(
             )
         except (OSError, ValueError) as exc:
             logger.exception("Could not save uploaded clip")
-            st.html(components.error_html(str(exc), title="Could not save clip"))
+            with error_slot:
+                st.html(components.error_html(str(exc), title="Could not save clip"))
             return
     elif current_clip is not None:
         clip_path = current_clip
     else:
-        st.html(components.error_html("Upload a clip to review.", title="Missing clip"))
+        with error_slot:
+            st.html(components.error_html("Upload a clip to review.", title="Missing clip"))
         return
 
     loading = st.empty()
@@ -218,7 +221,8 @@ def _render_form(
         logger.exception("Clip review failed")
         loading.empty()
         title, message = _review_error(exc)
-        st.html(components.error_html(message, title=title))
+        with error_slot:
+            st.html(components.error_html(message, title=title))
         return
 
     loading.empty()
@@ -229,7 +233,7 @@ def _render_form(
     st.rerun()
 
 
-def _render_results(outcome: runtime.ReviewOutcome) -> None:
+def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False) -> None:
     header_col, action_col = st.columns([4.5, 1.25], vertical_alignment="center")
     with header_col:
         st.html(components.brand_html(meta="NFL rulebook review", version=__version__))
@@ -279,6 +283,8 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
         key="download-report",
         width="stretch",
     )
+    if scroll_top:
+        st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
 
 
 def main() -> None:
@@ -292,16 +298,17 @@ def main() -> None:
     st.html(_CSS_PATH)
     _init_state()
     settings = runtime.get_settings()
+    scroll_top = bool(st.session_state.pop(SCROLL_TOP_KEY, False))
     with st.container(key="page"):
-        if st.session_state.pop(SCROLL_TOP_KEY, False):
-            st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
         outcome = st.session_state.get(RESULT_KEY)
         if isinstance(outcome, runtime.ReviewOutcome):
-            _render_results(outcome)
+            _render_results(outcome, scroll_top=scroll_top)
         else:
             st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
             st.html(components.hero_html())
             _render_form(settings.retrieval, settings.agentos)
+            if scroll_top:
+                st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
 
 
 main()

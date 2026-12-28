@@ -604,8 +604,26 @@ def loading_html() -> str:
         '<div class="rp-loading__bar" aria-hidden="true"><span></span></div>'
         "</section>"
         "<script>"
-        'requestAnimationFrame(() => document.querySelector(".rp-loading")'
-        '?.scrollIntoView({ behavior: "smooth", block: "center" }));'
+        "(function () {"
+        'const button = document.querySelector(".st-key-review-button button");'
+        'const loading = document.querySelector(".rp-loading");'
+        "if (button) {"
+        "button.disabled = true;"
+        'button.setAttribute("aria-disabled", "true");'
+        "}"
+        "requestAnimationFrame(() => loading?.scrollIntoView("
+        '{ behavior: "smooth", block: "center" }));'
+        "const observer = new MutationObserver(() => {"
+        'if (!document.querySelector(".rp-loading")) {'
+        "if (button) {"
+        "button.disabled = false;"
+        'button.removeAttribute("aria-disabled");'
+        "}"
+        "observer.disconnect();"
+        "}"
+        "});"
+        "observer.observe(document.body, { childList: true, subtree: true });"
+        "})();"
         "</script>"
     )
 
@@ -618,7 +636,23 @@ def scroll_to_top_html() -> str:
     """
     return (
         "<script>"
-        'requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" }));'
+        "(function () {"
+        "const reset = () => {"
+        'const target = document.querySelector(".rp-topbar")'
+        '|| document.querySelector(".st-key-page");'
+        'target?.scrollIntoView({ block: "start", behavior: "auto" });'
+        "let node = target ? target.parentElement : null;"
+        "while (node) {"
+        "if (node.scrollHeight > node.clientHeight) node.scrollTop = 0;"
+        "node = node.parentElement;"
+        "}"
+        "window.scrollTo(0, 0);"
+        "};"
+        "reset();"
+        "requestAnimationFrame(reset);"
+        "setTimeout(reset, 150);"
+        "setTimeout(reset, 400);"
+        "})();"
         "</script>"
     )
 

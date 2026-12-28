@@ -456,7 +456,7 @@
   grid-template-columns: auto 1fr;
   align-items: center;
   gap: 1.25rem;
-  margin: 1rem 0 2rem;
+  margin: 1rem 0 0.6rem;
   padding: 1.55rem 1.75rem;
   border: 1px solid color-mix(in srgb, var(--rp-verdict-accent) 35%, transparent);
   border-left: 6px solid var(--rp-verdict-accent);
@@ -532,7 +532,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 1rem;
-  margin: 1.9rem 0 0.85rem;
+  margin: 0.9rem 0 0.75rem;
   padding-bottom: 0.55rem;
   border-bottom: 1px solid var(--rp-line);
 }
