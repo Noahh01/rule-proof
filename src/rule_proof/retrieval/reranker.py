@@ -45,9 +45,32 @@ class Reranker:
         """
         if not texts:
             return []
+        return self.score_queries([query], texts)[0]
+
+    def score_queries(
+        self,
+        queries: list[str],
+        texts: list[str],
+    ) -> list[list[float]]:
+        """Score every text against every query in one batched prediction.
+
+        Args:
+            queries: Query texts.
+            texts: Candidate chunk texts.
+
+        Returns:
+            One relevance-score list per query, in query order.
+        """
+        if not queries or not texts:
+            return []
+        pairs = [(query, text) for query in queries for text in texts]
         scores = self.model.predict(
-            [(query, text) for text in texts],
-            batch_size=16,
+            pairs,
+            batch_size=20,
             show_progress_bar=False,
         )
-        return [float(score) for score in scores]
+        width = len(texts)
+        return [
+            [float(score) for score in scores[index * width : (index + 1) * width]]
+            for index in range(len(queries))
+        ]

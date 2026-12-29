@@ -45,6 +45,7 @@ def _hit(
     score: float = 0.5,
     *,
     doc_id: str = "doc",
+    text: str = "rule text",
 ) -> SearchHit:
     return SearchHit(
         chunk_id=chunk_id,
@@ -54,7 +55,7 @@ def _hit(
         title="NFL Rulebook",
         source_file="doc.pdf",
         source_path="/tmp/doc.pdf",
-        text="rule text",
+        text=text,
         relevance_score=score,
     )
 
@@ -259,12 +260,15 @@ def test_chat_model_service_configures_verdict_reasoning() -> None:
         _env_file=None,
         api_key=SecretStr("key"),
         model="test/model",
-        verdict_reasoning="low",
+        verdict_reasoning="medium",
     )
 
-    model = ChatModelService(settings).build("test/model", reasoning=settings.verdict_reasoning)
+    model = ChatModelService(settings).build(
+        "test/model",
+        reasoning=settings.verdict_reasoning,
+    )
 
-    assert model.extra_body == {"reasoning": {"effort": "low"}}
+    assert model.extra_body == {"reasoning": {"effort": "medium"}}
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
@@ -316,38 +320,120 @@ def test_merge_query_hits_keeps_same_chunk_id_from_different_documents() -> None
     assert [(hit.doc_id, hit.chunk_id) for hit in merged] == [("doc", 0), ("other", 0)]
 
 
-def test_retrieval_service_retrieves_each_query_and_expands(
+def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[str] = []
+    search_calls: list[tuple[str, int]] = []
+    rerank_calls: list[tuple[list[int], list[str], int]] = []
+    expanded_calls: list[list[int]] = []
 
-    def fake_query(
+    def fake_search(
         self: RetrievalService,
         query: str,
+        *,
+        limit: int,
+    ) -> list[SearchHit]:
+        search_calls.append((query, limit))
+        return [_hit(len(search_calls), page=33)]
+
+    def fake_rerank_for_all_queries(
+        self: RetrievalService,
+        hits: list[SearchHit],
+        queries: list[str],
+        *,
+        limit: int,
+    ) -> list[SearchHit]:
+        rerank_calls.append(([hit.chunk_id for hit in hits], list(queries), limit))
+        return hits[:limit]
+
+    def fake_expand(
+        db: object,
+        hits: list[SearchHit],
         **kwargs: object,
     ) -> list[SearchHit]:
-        calls.append(query)
-        return [_hit(len(calls), page=33)]
+        expanded_calls.append([hit.chunk_id for hit in hits])
+        return hits
 
-    monkeypatch.setattr(RetrievalService, "_query", fake_query)
+    monkeypatch.setattr(RetrievalService, "search", fake_search)
     monkeypatch.setattr(
-        "rule_proof.retrieval.service.expand_neighbors",
-        lambda db, hits, **kwargs: hits,
+        RetrievalService,
+        "rerank_for_all_queries",
+        fake_rerank_for_all_queries,
     )
+    monkeypatch.setattr("rule_proof.retrieval.service.expand_neighbors", fake_expand)
     service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
 
     hits = service.retrieve(["query one", "query two"])
 
-    assert calls == ["query one", "query two"]
+    assert search_calls == [("query one", 20), ("query two", 20)]
+    assert rerank_calls == [([1, 2], ["query one", "query two"], 5)]
+    assert expanded_calls == [[1, 2]]
     assert [hit.chunk_id for hit in hits] == [1, 2]
+
+
+def test_retrieval_service_reranks_fused_pool_across_queries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RecordingReranker:
+        def __init__(self) -> None:
+            self.calls: list[tuple[list[str], list[str]]] = []
+
+        def score_queries(
+            self,
+            queries: list[str],
+            texts: list[str],
+        ) -> list[list[float]]:
+            self.calls.append((list(queries), list(texts)))
+            return [
+                [9.0 if query == "query two" and text == "target chunk" else 0.5 for text in texts]
+                for query in queries
+            ]
+
+    q1_hits = [_hit(i, text=f"q1 chunk {i}") for i in range(1, 7)] + [_hit(99, text="target chunk")]
+    q2_hits = [
+        _hit(200, text="q2 chunk 200"),
+        _hit(201, text="q2 chunk 201"),
+        _hit(99, text="target chunk"),
+    ]
+    responses = {"query one": q1_hits, "query two": q2_hits}
+    search_calls: list[tuple[str, int]] = []
+
+    def fake_search(
+        self: RetrievalService,
+        query: str,
+        *,
+        limit: int,
+    ) -> list[SearchHit]:
+        search_calls.append((query, limit))
+        return responses[query]
+
+    monkeypatch.setattr(RetrievalService, "search", fake_search)
+    reranker = RecordingReranker()
+    settings = RetrievalSettings(
+        _env_file=None,
+        db_path=tmp_path,
+        neighbor_hits=0,
+    )
+    service = RetrievalService(settings, reranker=reranker)  # type: ignore[arg-type]
+
+    hits = service.retrieve(["query one", "query two"])
+
+    assert search_calls == [("query one", 20), ("query two", 20)]
+    assert len(reranker.calls) == 1
+    queries, texts = reranker.calls[0]
+    assert queries == ["query one", "query two"]
+    assert "target chunk" in texts
+    assert hits[0].chunk_id == 99
+    assert hits[0].relevance_score == 9.0
 
 
 def test_retrieval_service_raises_when_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(RetrievalService, "_query", lambda self, query, **kwargs: [])
+    monkeypatch.setattr(RetrievalService, "search", lambda self, query, *, limit: [])
     service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
 
     with pytest.raises(NoRulebookResultsError):

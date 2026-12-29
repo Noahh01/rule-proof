@@ -80,6 +80,30 @@ class RetrievalService:
         scores = self._get_reranker().score(question, [hit.text for hit in hits])
         return rerank_hits(hits, scores, limit=limit)
 
+    def rerank_for_all_queries(
+        self,
+        hits: list[SearchHit],
+        queries: list[str],
+        *,
+        limit: int,
+    ) -> list[SearchHit]:
+        """Score candidates against every query and keep their best score.
+
+        Args:
+            hits: Fused candidate hits to rerank.
+            queries: Planned retrieval queries.
+            limit: Maximum number of hits to return.
+
+        Returns:
+            Top hits in descending best-across-queries reranker score order.
+        """
+        if not hits or not queries:
+            return []
+        texts = [hit.text for hit in hits]
+        score_lists = self._get_reranker().score_queries(queries, texts)
+        best_scores = [max(scores) for scores in zip(*score_lists, strict=True)]
+        return rerank_hits(hits, best_scores, limit=limit)
+
     def _query(
         self,
         question: str,
@@ -114,30 +138,28 @@ class RetrievalService:
         )
 
     def retrieve(self, queries: list[str]) -> list[SearchHit]:
-        """Retrieve and merge chunks for several planned rulebook queries.
+        """Retrieve, fuse, rerank, and expand chunks for several planned queries.
 
         Args:
             queries: Rulebook search queries to run.
 
         Returns:
-            Merged and neighbor-expanded rulebook chunks.
+            Reranked and neighbor-expanded rulebook chunks.
 
         Raises:
             NoRulebookResultsError: If all queries return no chunks.
         """
-        query_hits = [
-            self._query(
-                query,
-                limit=self._settings.limit,
-                candidate_limit=self._settings.candidate_limit,
-                neighbor_hits=0,
-            )
-            for query in queries
-        ]
+        candidate_limit = max(self._settings.candidate_limit, self._settings.limit)
+        query_hits = [self.search(query, limit=candidate_limit) for query in queries]
         merged = merge_query_hits(query_hits)
         if not merged:
             raise NoRulebookResultsError("No rulebook results found")
-        top_hits = merged[: self._settings.limit]
+        candidates = merged[:candidate_limit]
+        top_hits = self.rerank_for_all_queries(
+            candidates,
+            queries,
+            limit=self._settings.limit,
+        )
         if self._settings.neighbor_hits == 0:
             return top_hits
         return expand_neighbors(self._connection(), top_hits, limit=self._settings.neighbor_hits)
