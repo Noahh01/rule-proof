@@ -45,6 +45,18 @@ def test_extract_citations_deduplicates_and_keeps_order() -> None:
     )
 
 
+def test_extract_citations_accepts_rulebook_title_without_pdf_suffix() -> None:
+    reason = "Late hit [2026 NFL Rulebook p. 33] and [2026 NFL Rulebook pp. 33-35]."
+
+    assert components.extract_citations(reason) == (
+        "2026 NFL Rulebook p. 33",
+        "2026 NFL Rulebook pp. 33-35",
+    )
+    assert '<span class="rp-citation">[2026 NFL Rulebook p. 33]</span>' in components.reason_html(
+        reason
+    )
+
+
 def test_reason_html_escapes_text_and_marks_citations() -> None:
     rendered = components.reason_html(
         "<script>alert(1)</script> See [rules.pdf p. 7].\n\nSecond paragraph."
@@ -104,6 +116,10 @@ def test_carousel_html_renders_timestamped_frames() -> None:
     assert "data:image/jpeg;base64,abc" in rendered
     assert "0.50s" in rendered
     assert 'alt="Selected clip frame at 0.50s"' in rendered
+    assert 'id="rp-frame-0"' in rendered
+    assert 'for="rp-frame-0"' in rendered
+    assert 'id="rp-frame-close"' in rendered
+    assert 'class="rp-lightbox"' in rendered
     assert "No evidence frames" in components.carousel_html(())
 
 
@@ -126,8 +142,20 @@ def test_loading_html_is_user_facing_and_hides_internal_names() -> None:
     assert "Observing the clip" in rendered
     assert "Checking the rulebook" in rendered
     assert "Writing the verdict" in rendered
+    assert "0s elapsed" in rendered
     assert "AgentOS" not in rendered
-    assert "st-key-review-button button" in rendered
+    assert "scrollIntoView" in rendered
+
+
+def test_loading_html_shows_escaped_clip_and_question_context() -> None:
+    rendered = components.loading_html(
+        clip_name="my <clip>.mp4",
+        question="Was there a <foul>?",
+    )
+
+    assert "my &lt;clip&gt;.mp4" in rendered
+    assert "Was there a &lt;foul&gt;?" in rendered
+    assert "<foul>" not in rendered
 
 
 def test_error_html_escapes_message() -> None:
@@ -179,6 +207,8 @@ def test_report_html_includes_verdict_reason_citations_and_frames() -> None:
     assert "Reasoning" in report
     assert "Contact to the head" in report
     assert "rules.pdf p. 12" in report
+    assert '<span class="rp-citation">[rules.pdf p. 12]</span>' in report
+    assert "color: #f2e3b7" in report
     assert "Evidence" in report
     assert "data:image/jpeg;base64,aaa" in report
     assert "data:image/jpeg;base64,bbb" in report
@@ -265,6 +295,21 @@ def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
     at.run()
     assert not at.exception
     assert at.button[0].disabled
+
+
+def test_pending_review_shows_only_loader(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.session_state["current_clip"] = clip
+    at.session_state["pending_review"] = (DEFAULT_QUESTION, clip)
+    at.session_state["review_running"] = True
+    at.run()
+
+    assert not at.exception
+    assert len(at.button) == 0
+    assert len(at.pills) == 0
+    assert len(at.file_uploader) == 0
 
 
 def test_results_new_report_resets_review_state(tmp_path: Path) -> None:

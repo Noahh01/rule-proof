@@ -23,6 +23,9 @@ QUESTION_KEY = "review_question"
 CLIP_PATH_KEY = "current_clip"
 UPLOAD_KEY = "uploaded_clip"
 SCROLL_TOP_KEY = "scroll_top_next"
+PENDING_KEY = "pending_review"
+RUNNING_KEY = "review_running"
+ERROR_KEY = "review_error"
 
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
 
@@ -41,6 +44,9 @@ def _init_state() -> None:
 def _start_new_report() -> None:
     st.session_state.pop(RESULT_KEY, None)
     st.session_state.pop(CLIP_PATH_KEY, None)
+    st.session_state.pop(PENDING_KEY, None)
+    st.session_state.pop(RUNNING_KEY, None)
+    st.session_state.pop(ERROR_KEY, None)
     st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
     st.session_state[SCROLL_TOP_KEY] = True
 
@@ -152,6 +158,10 @@ def _render_form(
     retrieval: RetrievalSettings,
     agentos: AgentOSSettings,
 ) -> None:
+    stored_error = st.session_state.pop(ERROR_KEY, None)
+    if isinstance(stored_error, tuple) and len(stored_error) == 2:
+        title, message = stored_error
+        st.html(components.error_html(str(message), title=str(title)))
     with st.container(key="workbench"):
         uploaded, current_clip = _render_clip_step()
         st.html(components.divider_html())
@@ -200,15 +210,20 @@ def _render_form(
             st.html(components.error_html("Upload a clip to review.", title="Missing clip"))
         return
 
-    loading = st.empty()
+    st.session_state[CLIP_PATH_KEY] = clip_path
+    st.session_state[PENDING_KEY] = (question, clip_path)
+    st.rerun()
+
+
+def _run_pending_review(question: str, clip_path: Path, agentos: AgentOSSettings) -> None:
+    if st.session_state.get(RUNNING_KEY):
+        return
+
+    st.session_state[RUNNING_KEY] = True
+    outcome: runtime.ReviewOutcome | None = None
+    error: tuple[str, str] | None = None
     try:
-        with loading:
-            st.html(components.loading_html(), unsafe_allow_javascript=True)
-        outcome = runtime.run_review(
-            question,
-            clip_path,
-            agentos=agentos,
-        )
+        outcome = runtime.run_review(question, clip_path, agentos=agentos)
     except (
         NoRulebookResultsError,
         VideoProcessingError,
@@ -219,18 +234,37 @@ def _render_form(
         OSError,
     ) as exc:
         logger.exception("Clip review failed")
-        loading.empty()
-        title, message = _review_error(exc)
-        with error_slot:
-            st.html(components.error_html(message, title=title))
-        return
+        error = _review_error(exc)
+    finally:
+        st.session_state.pop(RUNNING_KEY, None)
 
-    loading.empty()
+    st.session_state.pop(PENDING_KEY, None)
+    if error is not None or outcome is None:
+        st.session_state[CLIP_PATH_KEY] = clip_path
+        st.session_state[QUESTION_KEY] = question
+        st.session_state[ERROR_KEY] = error or (
+            "Review failed",
+            "The review service returned no result. Try again in a moment.",
+        )
+        st.session_state[SCROLL_TOP_KEY] = True
+        st.rerun()
+        return
 
     st.session_state[RESULT_KEY] = outcome
     st.session_state[CLIP_PATH_KEY] = clip_path
+    st.session_state.pop(ERROR_KEY, None)
     st.session_state[SCROLL_TOP_KEY] = True
     st.rerun()
+
+
+def _render_loading(question: str, clip_path: Path, agentos: AgentOSSettings) -> None:
+    st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
+    with st.container(key="loading-view"):
+        st.html(
+            components.loading_html(clip_name=clip_path.name, question=question),
+            unsafe_allow_javascript=True,
+        )
+    _run_pending_review(question, clip_path, agentos)
 
 
 def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False) -> None:
@@ -299,9 +333,20 @@ def main() -> None:
     _init_state()
     settings = runtime.get_settings()
     scroll_top = bool(st.session_state.pop(SCROLL_TOP_KEY, False))
+    pending = st.session_state.get(PENDING_KEY)
+    valid_pending: tuple[str, Path] | None = None
+    if (
+        isinstance(pending, tuple)
+        and len(pending) == 2
+        and isinstance(pending[0], str)
+        and isinstance(pending[1], Path)
+    ):
+        valid_pending = pending
     with st.container(key="page"):
         outcome = st.session_state.get(RESULT_KEY)
-        if isinstance(outcome, runtime.ReviewOutcome):
+        if valid_pending is not None:
+            _render_loading(valid_pending[0], valid_pending[1], settings.agentos)
+        elif isinstance(outcome, runtime.ReviewOutcome):
             _render_results(outcome, scroll_top=scroll_top)
         else:
             st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))

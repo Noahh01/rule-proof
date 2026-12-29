@@ -39,9 +39,23 @@ _ICON_MARK = (
     '<path d="M9 24H5.5A1.5 1.5 0 0 1 4 22.5V19"/>'
     '<path d="m9.5 14 3.2 3.2 6-7" stroke-width="2.6"/></svg>'
 )
+_ICON_PLAY = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">'
+    '<defs><linearGradient id="rp-play" x1="8" y1="6" x2="18" y2="18" '
+    'gradientUnits="userSpaceOnUse"><stop stop-color="#9AD4FF"/>'
+    '<stop offset="1" stop-color="#A9AAFF"/></linearGradient></defs>'
+    '<path d="M9.2 6.6v10.8a.75.75 0 0 0 1.14.64l8.7-5.4a.75.75 0 0 0 0-1.28'
+    'l-8.7-5.4a.75.75 0 0 0-1.14.64Z" fill="url(#rp-play)"/></svg>'
+)
+_ICON_EXPAND = (
+    f"{_SVG_OPEN}"
+    '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/>'
+    '<path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>'
+)
+_ICON_CLOSE = f'{_SVG_OPEN}<path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
 
 _CITATION_PATTERN = re.compile(
-    r"\[([^\[\]\n]+?\.pdf\s+pp?\.\s*\d+(?:\s*[-–]\s*\d+)?)\]",
+    r"\[([^\[\]\n]+?\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?)\]",
     re.IGNORECASE,
 )
 
@@ -565,64 +579,113 @@ def carousel_html(frames: Sequence[ClipEvidenceFrame]) -> str:
             '<div class="rp-callout"><strong>No evidence frames</strong>'
             "<p>No frames were selected for this clip.</p></div>"
         )
+    expand_icon = _svg_img(_ICON_EXPAND, "#f2f6fc")
+    close_icon = _svg_img(_ICON_CLOSE, "#f2f6fc")
     items: list[str] = []
-    for frame in frames:
+    for index, frame in enumerate(frames):
         timestamp = format_timestamp(frame.timestamp)
         alt = html.escape(f"Selected clip frame at {timestamp}", quote=False)
         items.append(
-            '<figure class="rp-frame">'
+            '<div class="rp-frame-group">'
+            '<input class="rp-frame__radio" type="radio" name="rp-frame-select" '
+            f'id="rp-frame-{index}" aria-label="Enlarge frame at {timestamp}">'
+            f'<label class="rp-frame" for="rp-frame-{index}">'
             f'<img src="{frame.data_url}" alt="{alt}" loading="lazy">'
-            f'<figcaption class="rp-frame__time">{timestamp}</figcaption>'
-            "</figure>"
+            f'<span class="rp-frame__time">{timestamp}</span>'
+            f'<span class="rp-frame__expand" aria-hidden="true">{expand_icon}</span>'
+            "</label>"
+            f'<div class="rp-lightbox" role="dialog" aria-label="Frame at {timestamp}">'
+            '<label class="rp-lightbox__backdrop" for="rp-frame-close" '
+            'aria-label="Close enlarged frame"></label>'
+            '<figure class="rp-lightbox__panel">'
+            f'<img src="{frame.data_url}" alt="{alt}">'
+            f"<figcaption>Frame at {timestamp}</figcaption>"
+            '<label class="rp-lightbox__close" for="rp-frame-close" '
+            f'aria-label="Close enlarged frame">{close_icon}</label>'
+            "</figure></div></div>"
         )
     return (
         '<div class="rp-carousel" role="region" aria-label="Sampled evidence frames">'
+        '<input class="rp-frame__close" type="radio" name="rp-frame-select" '
+        'id="rp-frame-close" checked>'
         f'<div class="rp-carousel__track">{"".join(items)}</div></div>'
     )
 
 
-def loading_html() -> str:
+def loading_html(*, clip_name: str = "", question: str = "") -> str:
     """Render the animated review-in-progress panel.
+
+    Args:
+        clip_name: Optional clip filename shown as review context.
+        question: Optional review question shown as review context.
 
     Returns:
         Safe HTML fragment.
     """
+    context_parts: list[str] = []
+    if clip_name:
+        escaped_name = html.escape(clip_name, quote=True)
+        context_parts.append(
+            '<span class="rp-loading__ctx">'
+            '<span class="rp-loading__ctx-label">Clip</span>'
+            f'<span class="rp-loading__chip" title="{escaped_name}">'
+            f"{html.escape(clip_name, quote=False)}</span>"
+            "</span>"
+        )
+    if question:
+        context_parts.append(
+            '<span class="rp-loading__ctx rp-loading__ctx--question">'
+            '<span class="rp-loading__ctx-label">Question</span>'
+            f'<span class="rp-loading__question">{html.escape(question, quote=False)}</span>'
+            "</span>"
+        )
+    context = (
+        f'<div class="rp-loading__context">{"".join(context_parts)}</div>' if context_parts else ""
+    )
     return (
         '<section class="rp-loading" role="status" aria-live="polite">'
-        '<span class="rp-loading__spinner" aria-hidden="true"></span>'
-        '<div class="rp-loading__copy">'
-        '<div class="rp-loading__title">Reviewing the clip</div>'
-        "<p>Sampling evidence frames, observing the clip, checking the NFL rulebook, and "
-        "writing the verdict. This can take a minute.</p>"
+        '<div class="rp-loading__eyebrow">'
+        '<span class="rp-loading__pulse" aria-hidden="true"></span>'
+        "Review in progress"
         "</div>"
-        '<div class="rp-loading__stages" aria-hidden="true">'
-        '<span style="--rp-stage: 0">Sampling frames</span>'
-        '<span style="--rp-stage: 1">Observing the clip</span>'
-        '<span style="--rp-stage: 2">Checking the rulebook</span>'
-        '<span style="--rp-stage: 3">Writing the verdict</span>'
+        '<div class="rp-loading__spinner" aria-hidden="true">'
+        f'<span class="rp-loading__spinner-core">{_svg_img(_ICON_PLAY, _ACCENT_COLOR)}</span>'
         "</div>"
+        '<div class="rp-loading__head">'
+        '<h2 class="rp-loading__title">Reviewing the clip</h2>'
+        '<span class="rp-loading__elapsed" aria-hidden="true">0s elapsed</span>'
+        "</div>"
+        '<p class="rp-loading__lead">Sampling evidence frames, observing the clip, checking '
+        "the NFL rulebook, and writing the verdict. This can take a minute.</p>"
+        f"{context}"
+        '<ol class="rp-loading__stages" aria-hidden="true">'
+        '<li style="--rp-stage: 0"><span class="rp-loading__stage-num">01</span>'
+        "Sampling frames</li>"
+        '<li style="--rp-stage: 1"><span class="rp-loading__stage-num">02</span>'
+        "Observing the clip</li>"
+        '<li style="--rp-stage: 2"><span class="rp-loading__stage-num">03</span>'
+        "Checking the rulebook</li>"
+        '<li style="--rp-stage: 3"><span class="rp-loading__stage-num">04</span>'
+        "Writing the verdict</li>"
+        "</ol>"
         '<div class="rp-loading__bar" aria-hidden="true"><span></span></div>'
+        '<p class="rp-loading__hint">You can leave this tab open. The report will appear here '
+        "as soon as the review finishes.</p>"
         "</section>"
         "<script>"
         "(function () {"
-        'const button = document.querySelector(".st-key-review-button button");'
         'const loading = document.querySelector(".rp-loading");'
-        "if (button) {"
-        "button.disabled = true;"
-        'button.setAttribute("aria-disabled", "true");'
+        'requestAnimationFrame(() => loading?.scrollIntoView({ behavior: "smooth", '
+        'block: "center" }));'
+        'const elapsed = document.querySelector(".rp-loading__elapsed");'
+        "const started = Date.now();"
+        "const timer = setInterval(() => {"
+        "if (!elapsed || !document.body.contains(elapsed)) {"
+        "clearInterval(timer);"
+        "return;"
         "}"
-        "requestAnimationFrame(() => loading?.scrollIntoView("
-        '{ behavior: "smooth", block: "center" }));'
-        "const observer = new MutationObserver(() => {"
-        'if (!document.querySelector(".rp-loading")) {'
-        "if (button) {"
-        "button.disabled = false;"
-        'button.removeAttribute("aria-disabled");'
-        "}"
-        "observer.disconnect();"
-        "}"
-        "});"
-        "observer.observe(document.body, { childList: true, subtree: true });"
+        'elapsed.textContent = Math.floor((Date.now() - started) / 1000) + "s elapsed";'
+        "}, 1000);"
         "})();"
         "</script>"
     )
