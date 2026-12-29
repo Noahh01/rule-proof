@@ -185,6 +185,35 @@ class AgentOSSettings(_EnvSettings):
         return f"http://127.0.0.1:{self.port}"
 
 
+class EvalSettings(_EnvSettings):
+    """Evaluation regression thresholds.
+
+    Attributes:
+        retrieval_min_ndcg: Minimum mean nDCG for both retrieval stages.
+        retrieval_min_recall: Minimum mean expected-page recall.
+        retrieval_min_mrr: Minimum mean MRR.
+        retrieval_min_candidate_recall: Minimum pre-rerank candidate recall.
+        clip_min_verdict_accuracy: Minimum clip verdict-label accuracy.
+        clip_min_citation_recall: Minimum clip reason citation recall.
+        clip_min_frame_alignment: Minimum clip evidence-frame alignment rate.
+        rule_expert_min_pass_rate: Minimum Rule Expert eval pass rate.
+        rule_expert_min_citation_recall: Minimum Rule Expert citation recall.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="EVAL_")
+    yaml_section: ClassVar[str] = "eval"
+
+    retrieval_min_ndcg: float = Field(default=0.0, ge=0.0, le=1.0)
+    retrieval_min_recall: float = Field(default=0.0, ge=0.0, le=1.0)
+    retrieval_min_mrr: float = Field(default=0.0, ge=0.0, le=1.0)
+    retrieval_min_candidate_recall: float = Field(default=0.0, ge=0.0, le=1.0)
+    clip_min_verdict_accuracy: float = Field(default=0.0, ge=0.0, le=1.0)
+    clip_min_citation_recall: float = Field(default=0.0, ge=0.0, le=1.0)
+    clip_min_frame_alignment: float = Field(default=0.0, ge=0.0, le=1.0)
+    rule_expert_min_pass_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    rule_expert_min_citation_recall: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables or `.env`.
 
@@ -194,6 +223,7 @@ class Settings(BaseSettings):
         video: Video frame extraction settings.
         ingest: PDF ingestion settings.
         agentos: AgentOS API connection settings.
+        eval: Evaluation threshold settings.
     """
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -203,3 +233,4 @@ class Settings(BaseSettings):
     video: VideoSettings = Field(default_factory=VideoSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     agentos: AgentOSSettings = Field(default_factory=AgentOSSettings)
+    eval: EvalSettings = Field(default_factory=EvalSettings)

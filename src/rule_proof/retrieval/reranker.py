@@ -4,11 +4,17 @@ from typing import Self
 
 from sentence_transformers import CrossEncoder
 
+from rule_proof.retrieval.device import select_device
+
 
 @lru_cache(maxsize=4)
 def _load_model(model_id: str) -> CrossEncoder:
     """Return a cached reranker model for a model ID."""
-    return CrossEncoder(model_id, model_kwargs={"dtype": "auto"})
+    return CrossEncoder(
+        model_id,
+        device=select_device(),
+        model_kwargs={"dtype": "auto"},
+    )
 
 
 @dataclass(frozen=True, slots=True)

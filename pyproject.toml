@@ -22,6 +22,7 @@ dependencies = [
 
 [project.scripts]
 rule-proof = "rule_proof.main:main"
+rule-proof-eval = "rule_proof.eval.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

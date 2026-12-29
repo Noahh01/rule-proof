@@ -216,6 +216,22 @@ store.
 
 The UI always connects to the backend on `127.0.0.1` at `AGENTOS_PORT`.
 
+### Evaluation (`eval:` / `EVAL_*`)
+
+Thresholds used by `rule-proof-eval`:
+
+| YAML key | Purpose |
+|---|---|
+| `retrieval_min_ndcg` | Minimum mean nDCG for RRF and rerank |
+| `retrieval_min_recall` | Minimum mean expected-page recall |
+| `retrieval_min_mrr` | Minimum mean MRR |
+| `retrieval_min_candidate_recall` | Minimum pre-rerank candidate recall |
+| `clip_min_verdict_accuracy` | Minimum clip verdict-label accuracy |
+| `clip_min_citation_recall` | Minimum clip reason citation recall |
+| `clip_min_frame_alignment` | Minimum evidence-frame alignment rate |
+| `rule_expert_min_pass_rate` | Minimum Rule Expert eval pass rate |
+| `rule_expert_min_citation_recall` | Minimum Rule Expert citation recall |
+
 ---
 
 ## AgentOS API
@@ -245,10 +261,33 @@ curl -X POST http://127.0.0.1:7777/agents/rule-expert/runs \
 
 ---
 
-## Evaluate retrieval
+## Evaluate
 
-`rule_proof.eval.run_eval` scores retrieval on the labeled dataset in
-`evals/nfl_rulebook.yaml` without calling an LLM.
+Run the evaluation suites with thresholds from `eval:` in `config.yaml`:
+
+```bash
+uv run rule-proof-eval --only retrieval
+uv run rule-proof-eval --only clip
+uv run rule-proof-eval --only rule-expert
+uv run rule-proof-eval
+```
+
+The CLI exits nonzero when a configured threshold fails and supports
+`--json` for machine-readable output.
+
+- **Retrieval** (`evals/nfl_rulebook.yaml`): graded nDCG, expected-page
+  recall, MRR, candidate recall, and RRF-vs-rerank comparison across the
+  rulebook pages.
+- **Clip review** (`evals/clip_review.yaml`): verdict-label match, citation
+  precision/recall, and evidence-frame alignment against the action window.
+- **Rule Expert** (`evals/rule_expert.yaml`): required answer terms, citation
+  precision/recall/validity, and abstention on unanswerable questions.
+
+Clip eval cases point at the local clips under `data/clips/` (not committed).
+Update `evals/clip_review.yaml` whenever you add or relabel a test clip. No LLM
+judge is used. The eval package lives in `src/rule_proof/eval/` and local
+retrieval models use CUDA/MPS automatically when available, falling back to
+CPU.
 
 ---
 

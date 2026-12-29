@@ -553,3 +553,71 @@ cases:
     query: "What happens if spectators come onto the field and interfere with the game?"
     expected_pages: [67]
     notes: "Rule 17 Section 1 Article 2: Referee declares timeout, records the game state, clears the field, and continues play even with lights if needed."
+
+  - id: catch_definition
+    query: "What is a catch and how is it different from an interception?"
+    expected_pages: [4]
+    notes: "Rule 3 definition: securing possession inbounds of a pass, kick, or fumble in flight."
+
+  - id: field_geometry
+    query: "What defines the end zone, field of play, and goal?"
+    expected_pages: [5]
+    notes: "Rule 3 definitions for end zone, field of play, and goal."
+
+  - id: impetus_rule
+    query: "How is impetus attributed when a loose ball crosses the goal line?"
+    expected_pages: [6]
+    notes: "Rule 3 Section 16: impetus comes from the player who passes, kicks, snaps, or fumbles the ball."
+
+  - id: encroachment_loose_ball_line
+    query: "What is encroachment and when has a loose ball crossed the line of scrimmage?"
+    expected_pages: [7]
+    related_pages: [27]
+    notes: "Rule 3 definitions plus Rule 7 neutral-zone encroachment."
+
+  - id: backward_pass_definition
+    query: "What makes a pass a backward pass?"
+    expected_pages: [8]
+    notes: "Rule 3 definition: backward pass based on where the ball is first touched."
+
+  - id: safety_definition
+    query: "When is a safety scored?"
+    expected_pages: [9]
+    related_pages: [44]
+    notes: "Rule 3 Section 28 safety definition; Rule 11 scoring details."
+
+  - id: tripping_try_two_minute
+    query: "What are tripping, a Try, and the two-minute warning?"
+    expected_pages: [10]
+    notes: "Rule 3 Sections 39-41 definitions."
+
+  - id: withdrawn_players
+    query: "What must replaced players do before the next snap?"
+    expected_pages: [17]
+    notes: "Rule 5 Article 6: withdrawn players must leave on their team's side before the next snap, free kick, or fair catch kick."
+
+  - id: scrimmage_kick_enforcement
+    query: "Where are fouls enforced during a scrimmage kick that crosses the line of scrimmage?"
+    expected_pages: [39]
+    related_pages: [38, 40]
+    notes: "Rule 14 enforcement rules spanning pages 38-40."
+
+  - id: pass_play_penalty_enforcement
+    query: "How are offensive personal fouls enforced during a pass play?"
+    expected_pages: [57]
+    notes: "Rule 14 enforcement rules for personal fouls during pass plays."
+
+  - id: replay_clock_expiration
+    query: "When can replay review restore time after the game clock expires?"
+    expected_pages: [63]
+    notes: "Rule 15 replay review of game-clock expiration."
+
+  - id: facemask_paraphrase
+    query: "Is grabbing and twisting an opponent's facemask a penalty?"
+    expected_pages: [50]
+    notes: "Paraphrase of the facemask foul definition."
+
+  - id: defensive_holding_paraphrase
+    query: "Can a defender hold a receiver before the pass is thrown?"
+    expected_pages: [32, 46]
+    notes: "Paraphrase of defensive holding rules."

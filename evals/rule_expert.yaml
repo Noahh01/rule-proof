@@ -1,0 +1,65 @@
+cases:
+  - id: catch_completion
+    question: "When is a forward pass complete?"
+    expected_pages: [30]
+    required_terms: ["pass", "complete"]
+    notes: "Rule 8 Section 1 Article 3 completion criteria."
+
+  - id: defensive_holding
+    question: "What is defensive holding?"
+    expected_pages: [32, 46]
+    required_terms: ["holding"]
+    notes: "Rule 8 Article 6 and Rule 12 Article 6 both define defensive holding."
+
+  - id: roughing_the_passer
+    question: "What is roughing the passer?"
+    expected_pages: [48, 49]
+    required_terms: ["passer"]
+    notes: "Rule 12 Article 11 spans pages 48 and 49."
+
+  - id: facemask_foul
+    question: "When is grabbing a facemask a foul?"
+    expected_pages: [50]
+    required_terms: ["facemask"]
+    notes: "Rule 12 Article 15 defines the facemask foul."
+
+  - id: reviewable_penalties
+    question: "Which penalties can be reviewed by replay?"
+    expected_pages: [61, 64]
+    required_terms: ["review"]
+    notes: "Rule 15 replay review categories and administration."
+
+  - id: fumble_definition
+    question: "What is a fumble?"
+    expected_pages: [3, 34]
+    required_terms: ["fumble"]
+    notes: "Rule 3 and Rule 8 definitions of a fumble."
+
+  - id: intentional_grounding
+    question: "What is intentional grounding?"
+    expected_pages: [31]
+    related_pages: [30]
+    required_terms: ["grounding"]
+    notes: "Rule 8 Section 2 Article 1."
+
+  - id: safety_scoring
+    question: "When is a safety awarded?"
+    expected_pages: [9]
+    related_pages: [44]
+    required_terms: ["safety"]
+    notes: "Rule 3 safety definition plus Rule 11 scoring."
+
+  - id: out_of_scope_basketball
+    question: "How many points is a basketball three-point shot worth?"
+    answerable: false
+    notes: "Out of scope; the rulebook does not cover basketball scoring."
+
+  - id: out_of_scope_salary_cap
+    question: "What is the NBA salary cap rule?"
+    answerable: false
+    notes: "Out of scope; not an NFL rulebook topic."
+
+  - id: out_of_scope_nhl_power_play
+    question: "When does an NHL power play end?"
+    answerable: false
+    notes: "Out of scope; not an NFL rulebook topic."

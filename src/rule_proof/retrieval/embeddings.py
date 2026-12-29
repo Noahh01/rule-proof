@@ -4,13 +4,19 @@ from typing import Self
 
 from sentence_transformers import SentenceTransformer
 
+from rule_proof.retrieval.device import select_device
+
 VECTOR_DIM = 1024
 
 
 @lru_cache(maxsize=4)
 def _load_model(model_id: str) -> SentenceTransformer:
     """Return a cached embedding model for a model ID."""
-    return SentenceTransformer(model_id, model_kwargs={"dtype": "auto"})
+    return SentenceTransformer(
+        model_id,
+        device=select_device(),
+        model_kwargs={"dtype": "auto"},
+    )
 
 
 @dataclass(frozen=True, slots=True)

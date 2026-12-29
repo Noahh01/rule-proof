@@ -39,3 +39,14 @@ ingest:
 agentos:
   port: 7777
   timeout_seconds: 180
+
+eval:
+  retrieval_min_ndcg: 0.50
+  retrieval_min_recall: 0.65
+  retrieval_min_mrr: 0.65
+  retrieval_min_candidate_recall: 0.85
+  clip_min_verdict_accuracy: 0.80
+  clip_min_citation_recall: 0.80
+  clip_min_frame_alignment: 1.0
+  rule_expert_min_pass_rate: 0.80
+  rule_expert_min_citation_recall: 0.80

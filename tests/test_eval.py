@@ -182,6 +182,8 @@ def test_default_eval_dataset_is_valid() -> None:
     assert all(case.expected_pages for case in cases)
     assert len({case.id for case in cases}) == len(cases)
     assert any(case.related_pages for case in cases)
+    covered_pages = {page for case in cases for page in case.expected_pages + case.related_pages}
+    assert covered_pages == set(range(1, 71))
     defensive_holding = next(case for case in cases if case.id == "defensive_holding")
     assert defensive_holding.expected_pages == [32, 46]
     penalty_reviewable = next(case for case in cases if case.id == "penalty_reviewable")

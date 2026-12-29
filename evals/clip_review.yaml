@@ -1,0 +1,36 @@
+# Verified clip-review ground truth cases.
+# Clip paths are resolved relative to this file. Keep clips out of git.
+cases:
+  - id: saints_rams_no_call
+    clip_path: ../data/clips/clip1.mp4
+    question: "Should there have been a penalty?"
+    expected_verdict: Penalty
+    expected_pages: [33]
+    related_pages: [48]
+    notes: "2018 NFC Championship no-call: defender arrives early on a pass play; pass interference on p. 33 and defenseless-player hit on p. 48."
+
+  - id: defenseless_receiver_hit
+    clip_path: ../data/clips/clip2.mp4
+    question: "Was there forcible contact to the head or neck of a defenseless player?"
+    expected_verdict: Penalty
+    expected_pages: [48]
+    related_pages: [33, 49]
+    notes: "Close view of the same no-call: receiver is hit high before the ball arrives."
+
+  - id: no_penalty_clip
+    clip_path: ../data/clips/clip3.mp4
+    question: "Should there have been a penalty?"
+    expected_verdict: "No penalty"
+    expected_pages: [33]
+    related_pages: [32, 46, 48]
+    notes: "Play is clean; no penalty should be called."
+
+  - id: end_zone_touchdown
+    clip_path: ../data/clips/clip4.mp4
+    question: "Is this a touchdown?"
+    expected_verdict: Touchdown
+    start_seconds: 24.0
+    end_seconds: 30.0
+    expected_pages: [42]
+    related_pages: [4, 30]
+    notes: "Receiver catches the ball in the end zone for a touchdown."
