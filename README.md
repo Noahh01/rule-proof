@@ -275,19 +275,25 @@ uv run rule-proof-eval
 The CLI exits nonzero when a configured threshold fails and supports
 `--json` for machine-readable output.
 
-- **Retrieval** (`evals/nfl_rulebook.yaml`): graded nDCG, expected-page
-  recall, MRR, candidate recall, and RRF-vs-rerank comparison across the
-  rulebook pages.
-- **Clip review** (`evals/clip_review.yaml`): verdict-label match, citation
-  precision/recall, and evidence-frame alignment against the action window.
-- **Rule Expert** (`evals/rule_expert.yaml`): required answer terms, citation
-  precision/recall/validity, and abstention on unanswerable questions.
+- **Retrieval** (`evals/nfl_rulebook.yaml`): offline/local graded nDCG,
+  expected-page recall, MRR, candidate recall, and RRF-vs-rerank comparison
+  across the rulebook pages.
+- **Clip review** (`evals/clip_review.yaml`): live-LLM smoke gate over the 4
+  local clips — verdict-label match, citation precision/recall, and
+  evidence-frame alignment. With `clip_min_verdict_accuracy: 0.80`, one miss
+  fails the suite; this is not a statistical benchmark.
+- **Rule Expert** (`evals/rule_expert.yaml`): live-LLM suite checking citation
+  precision/recall/validity, heuristic case-insensitive required-term matching,
+  and heuristic abstention detection on unanswerable questions. Each question
+  uses a fresh agent, so multi-turn chat memory is not evaluated.
 
-Clip eval cases point at the local clips under `data/clips/` (not committed).
-Update `evals/clip_review.yaml` whenever you add or relabel a test clip. No LLM
-judge is used. The eval package lives in `src/rule_proof/eval/` and local
-retrieval models use CUDA/MPS automatically when available, falling back to
-CPU.
+Citation checks require bracketed citations such as `[2026 NFL Rulebook p. 33]`
+or `[2026 NFL Rulebook pp. 33-35]`, and validate cited pages against the
+ingested rulebook in LanceDB. Clip eval cases point at the local clips under
+`data/clips/` (not committed). Update `evals/clip_review.yaml` whenever you add
+or relabel a test clip. No LLM judge is used. The eval package lives in
+`src/rule_proof/eval/` and local retrieval models use CUDA/MPS automatically
+when available, falling back to CPU.
 
 ---
 

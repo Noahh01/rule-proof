@@ -24,6 +24,7 @@ from rule_proof.eval.clips import (
     run_clip_eval,
     score_clip_result,
 )
+from rule_proof.eval.corpus import valid_pages_from_store
 from rule_proof.eval.rule_expert import (
     RuleExpertEvalCase,
     RuleExpertEvalDataset,
@@ -32,7 +33,14 @@ from rule_proof.eval.rule_expert import (
     run_rule_expert_eval,
     score_rule_expert_answer,
 )
+from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import SearchHit
+from rule_proof.services.storage import (
+    ChunkRecord,
+    DocumentRecord,
+    write_chunks,
+    write_documents,
+)
 from rule_proof.settings import EvalSettings, Settings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,6 +141,67 @@ def test_citation_score_handles_missing_citations() -> None:
     assert score.precision == 0.0
     assert score.recall == 0.0
     assert score.invalid_pages == ()
+
+
+def test_valid_pages_from_store_reads_documents_and_chunk_spans(tmp_path: Path) -> None:
+    document = DocumentRecord(
+        doc_id="doc",
+        title="2026 NFL Rulebook",
+        source_file="rulebook.pdf",
+        source_path="/tmp/rulebook.pdf",
+        sha256="abc",
+        page_count=3,
+        ingested_at="2026-01-01T00:00:00+00:00",
+    )
+    chunk = ChunkRecord(
+        chunk_id=0,
+        doc_id="doc",
+        page_start=5,
+        page_end=6,
+        text="rule text",
+        vector=[0.0] * VECTOR_DIM,
+    )
+    write_documents(tmp_path, [document])
+    write_chunks(tmp_path, [chunk])
+
+    assert valid_pages_from_store(tmp_path) == {1, 2, 3, 5, 6}
+
+    empty = tmp_path / "empty"
+    with pytest.raises(ValueError, match="No ingested rulebook pages"):
+        valid_pages_from_store(empty)
+
+
+def test_cli_clip_check_uses_derived_valid_pages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        eval=EvalSettings(
+            _env_file=None,
+            clip_min_verdict_accuracy=0.0,
+            clip_min_citation_recall=0.0,
+            clip_min_frame_alignment=0.0,
+        ),
+    )
+    clip_yaml = tmp_path / "clips.yaml"
+    clip_yaml.write_text(
+        "cases:\n"
+        "  - id: sample\n"
+        "    clip_path: clip.mp4\n"
+        "    question: Was it a catch?\n"
+        "    expected_verdict: Catch\n"
+        "    expected_pages: [31]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("rule_proof.eval.cli.valid_pages_from_store", lambda path: {31})
+    invalid = evaluate_clips(
+        clip_yaml,
+        settings,
+        reviewer=lambda case: _clip_result(reason="Control [2026 NFL Rulebook p. 99]."),
+    )
+
+    assert any("sample" in failure for failure in invalid.failures)
 
 
 def test_default_rule_expert_and_clip_eval_datasets_load() -> None:
@@ -372,6 +441,7 @@ def test_evaluate_clips_and_rule_expert_with_injected_predictions(tmp_path: Path
         clip_yaml,
         settings,
         reviewer=lambda case: _clip_result(),
+        valid_pages={31},
     )
     assert clip_output.failures == []
     assert all(check.passed for check in clip_output.checks)
@@ -389,6 +459,7 @@ def test_evaluate_clips_and_rule_expert_with_injected_predictions(tmp_path: Path
         rule_yaml,
         settings,
         answer=lambda question: "A catch needs control [2026 NFL Rulebook p. 4].",
+        valid_pages={4},
     )
     assert rule_output.failures == []
     assert all(check.passed for check in rule_output.checks)

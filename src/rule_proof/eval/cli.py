@@ -13,6 +13,7 @@ from rule_proof.eval.clips import (
     load_clip_eval_cases,
     run_clip_eval,
 )
+from rule_proof.eval.corpus import valid_pages_from_store
 from rule_proof.eval.retrieval import (
     EvalReport,
     load_eval_cases,
@@ -30,7 +31,7 @@ from rule_proof.services.llm import ChatModelService
 from rule_proof.settings import EvalSettings, Settings
 from rule_proof.workflows import ClipReviewService
 
-EVALS_DIR = Path(__file__).resolve().parents[2] / "evals"
+EVALS_DIR = Path(__file__).resolve().parents[3] / "evals"
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +169,7 @@ def evaluate_clips(
     settings: Settings,
     *,
     reviewer: ClipReviewer | None = None,
+    valid_pages: set[int] | None = None,
 ) -> EvalOutput:
     """Run clip-review evaluation and collect threshold checks and failures.
 
@@ -175,6 +177,7 @@ def evaluate_clips(
         dataset_path: Clip eval YAML path.
         settings: Application settings.
         reviewer: Optional reviewer callable; defaults to the live workflow.
+        valid_pages: Optional corpus pages; derived from LanceDB when omitted.
 
     Returns:
         Report lines, threshold checks, and failed case descriptions.
@@ -194,7 +197,12 @@ def evaluate_clips(
             start_seconds=case.start_seconds,
             end_seconds=case.end_seconds,
         )
-    report = run_clip_eval(cases, reviewer)
+    pages = (
+        valid_pages
+        if valid_pages is not None
+        else valid_pages_from_store(settings.retrieval.db_path)
+    )
+    report = run_clip_eval(cases, reviewer, valid_pages=pages)
     lines = [
         f"Clip review ({dataset_path.name}, {len(cases)} cases)",
         f"  verdict accuracy={report.verdict_accuracy:.3f} pass rate={report.pass_rate:.3f}",
@@ -238,6 +246,7 @@ def evaluate_rule_expert(
     settings: Settings,
     *,
     answer: AnswerFn | None = None,
+    valid_pages: set[int] | None = None,
 ) -> EvalOutput:
     """Run Rule Expert evaluation and collect threshold checks and failures.
 
@@ -245,6 +254,7 @@ def evaluate_rule_expert(
         dataset_path: Rule Expert eval YAML path.
         settings: Application settings.
         answer: Optional answer callable; defaults to the live agent.
+        valid_pages: Optional corpus pages; derived from LanceDB when omitted.
 
     Returns:
         Report lines, threshold checks, and failed case descriptions.
@@ -253,7 +263,12 @@ def evaluate_rule_expert(
     if not cases:
         return EvalOutput(["Rule expert: no cases configured; skipping."], [], [])
     resolved_answer = answer or _live_rule_expert_answer(settings)
-    report = run_rule_expert_eval(cases, resolved_answer)
+    pages = (
+        valid_pages
+        if valid_pages is not None
+        else valid_pages_from_store(settings.retrieval.db_path)
+    )
+    report = run_rule_expert_eval(cases, resolved_answer, valid_pages=pages)
     abstention = report.abstention_accuracy if report.abstention_accuracy is not None else 0.0
     lines = [
         f"Rule expert ({dataset_path.name}, {len(cases)} cases)",
