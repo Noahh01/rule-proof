@@ -28,25 +28,66 @@ class SelectedFrame:
     jpeg: bytes
 
 
+def probe_video_duration(source: Path) -> float:
+    """Return the duration of a video clip in seconds.
+
+    Args:
+        source: Input video clip.
+
+    Returns:
+        Clip duration in seconds.
+
+    Raises:
+        FileNotFoundError: If the source clip does not exist.
+        VideoProcessingError: If the video cannot be opened or has invalid metadata.
+    """
+    if not source.is_file():
+        raise FileNotFoundError(f"Video not found: {source}")
+    capture = cv2.VideoCapture(str(source))
+    if not capture.isOpened():
+        raise VideoProcessingError(f"Could not open video: {source}")
+    try:
+        native_fps = capture.get(cv2.CAP_PROP_FPS)
+        frame_count = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+    finally:
+        capture.release()
+    if native_fps <= 0 or frame_count <= 0:
+        raise VideoProcessingError("Video has invalid FPS or frame count")
+    return frame_count / native_fps
+
+
 def iter_video_frames(
     source: Path,
     *,
     target_fps: float,
-    max_seconds: float,
+    max_window_seconds: float,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
 ) -> Iterator[tuple[int, float, np.ndarray]]:
-    """Yield source frames sampled at the target FPS up to the duration cap.
+    """Yield source frames sampled at the target FPS inside a clip window.
 
     Args:
         source: Input video clip.
         target_fps: Target sampling FPS.
-        max_seconds: Maximum clip duration to process.
+        max_window_seconds: Maximum window duration to process.
+        start_seconds: Window start in seconds from the clip start.
+        end_seconds: Optional window end in seconds.
 
     Yields:
         Tuples of frame index, timestamp in seconds, and frame image.
 
     Raises:
+        ValueError: If the requested window is invalid or exceeds the maximum.
         VideoProcessingError: If the video cannot be opened or has invalid FPS.
     """
+    if start_seconds < 0:
+        raise ValueError("start_seconds must be non-negative")
+    if end_seconds is not None and end_seconds <= start_seconds:
+        raise ValueError("end_seconds must be greater than start_seconds")
+    window_seconds = end_seconds - start_seconds if end_seconds is not None else max_window_seconds
+    if window_seconds > max_window_seconds + 1e-9:
+        raise ValueError(f"Window must not exceed {max_window_seconds:g} seconds")
+
     capture = cv2.VideoCapture(str(source))
     if not capture.isOpened():
         raise VideoProcessingError(f"Could not open video: {source}")
@@ -56,10 +97,13 @@ def iter_video_frames(
         raise VideoProcessingError("Video has invalid FPS")
 
     step = max(1, round(native_fps / target_fps))
-    max_frames = int(max_seconds * native_fps)
-    index = 0
+    start_frame = int(round(start_seconds * native_fps))
+    stop_frame = start_frame + int(round(window_seconds * native_fps))
     try:
-        while index < max_frames:
+        if start_frame > 0:
+            capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        index = start_frame
+        while index < stop_frame:
             ok, image = capture.read()
             if not ok:
                 break
@@ -138,32 +182,48 @@ def jpeg_data_url(jpeg: bytes, *, max_width: int | None = None) -> str:
 def select_major_frames(
     source: Path,
     settings: VideoSettings,
+    *,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
 ) -> list[SelectedFrame]:
-    """Select and encode frames evenly across the full clip.
+    """Select and encode frames evenly across the requested clip window.
 
     Args:
         source: Input video clip.
         settings: Video preprocessing settings.
+        start_seconds: Window start in seconds from the clip start.
+        end_seconds: Optional window end in seconds.
 
     Returns:
         Selected frames with encoded JPEG bytes in chronological order.
 
     Raises:
         FileNotFoundError: If the source clip does not exist.
+        ValueError: If the window is invalid or selects no frames.
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
+    if start_seconds < 0:
+        raise ValueError("start_seconds must be non-negative")
+    if end_seconds is not None and end_seconds <= start_seconds:
+        raise ValueError("end_seconds must be greater than start_seconds")
+    if end_seconds is not None and end_seconds - start_seconds > settings.max_window_seconds + 1e-9:
+        raise ValueError(f"Window must not exceed {settings.max_window_seconds:g} seconds")
     step = 1.0 / settings.selection_fps
     selected: list[SelectedFrame] = []
     last_time: float | None = None
     for index, timestamp, image in iter_video_frames(
         source,
         target_fps=settings.analysis_fps,
-        max_seconds=settings.max_seconds,
+        max_window_seconds=settings.max_window_seconds,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
     ):
         if last_time is not None and timestamp - last_time < step - 1e-9:
             continue
         jpeg = encode_jpeg(image, max_width=settings.observer_image_max_width)
         selected.append(SelectedFrame(index=index, timestamp=timestamp, jpeg=jpeg))
         last_time = timestamp
+    if not selected:
+        raise ValueError("No frames selected in the requested clip window")
     return selected

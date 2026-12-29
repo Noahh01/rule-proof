@@ -55,6 +55,91 @@ def _clear_clip() -> None:
     st.session_state.pop(CLIP_PATH_KEY, None)
 
 
+def _clip_window_key(clip_key: str) -> str:
+    return f"clip_window:{clip_key}"
+
+
+def _clip_duration(
+    clip_key: str,
+    current_clip: Path | None,
+    uploaded: _UploadedClip | None,
+) -> float | None:
+    key = f"clip_duration:{clip_key}"
+    cached = st.session_state.get(key)
+    if isinstance(cached, (int, float)) and cached > 0:
+        return float(cached)
+    try:
+        if current_clip is not None:
+            duration = runtime.probe_clip_duration(current_clip)
+        elif uploaded is not None:
+            suffix = Path(uploaded.name).suffix.lower()
+            duration = runtime.probe_uploaded_duration(uploaded.getvalue(), suffix)
+        else:
+            return None
+    except (VideoProcessingError, OSError, ValueError) as exc:
+        logger.warning("Could not read clip duration", exc_info=True)
+        st.html(components.error_html(str(exc), title="Video error"))
+        return None
+    if duration <= 0:
+        return None
+    st.session_state[key] = duration
+    return duration
+
+
+def _init_window_state(
+    clip_key: str,
+    duration: float,
+    max_window_seconds: float,
+) -> tuple[float, float]:
+    key = _clip_window_key(clip_key)
+    if key not in st.session_state:
+        st.session_state[key] = (0.0, min(duration, max_window_seconds))
+    raw = st.session_state.get(key)
+    if isinstance(raw, tuple) and len(raw) == 2:
+        return float(raw[0]), float(raw[1])
+    default = (0.0, min(duration, max_window_seconds))
+    st.session_state[key] = default
+    return default
+
+
+def _render_action_window(
+    clip_key: str,
+    duration: float,
+    max_window_seconds: float,
+) -> tuple[float, float | None, bool]:
+    key = _clip_window_key(clip_key)
+    start, end = st.slider(
+        "Action window",
+        min_value=0.0,
+        max_value=duration,
+        step=0.1,
+        format="%.2fs",
+        key=key,
+        help=(
+            f"Only frames inside this window are sent to the review. Max {max_window_seconds:g}s."
+        ),
+    )
+    start = float(start)
+    end = float(end)
+    if end <= start:
+        st.html(
+            components.error_html(
+                "Select a start and end time for the action window.",
+                title="Action window is empty",
+            )
+        )
+        return start, end, False
+    if end - start > max_window_seconds + 1e-6:
+        st.html(
+            components.error_html(
+                f"Select an action window of {max_window_seconds:g} seconds or less.",
+                title="Action window too long",
+            )
+        )
+        return start, end, False
+    return start, end if end < duration - 1e-6 else None, True
+
+
 def _review_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, NoRulebookResultsError):
         return "No rulebook match", "No matching rulebook passages were found for this clip."
@@ -80,21 +165,32 @@ def _review_error(exc: Exception) -> tuple[str, str]:
     return "File error", str(exc)
 
 
-def _render_clip_step() -> tuple[_UploadedClip | None, Path | None]:
+def _render_clip_step(
+    max_window_seconds: float,
+) -> tuple[_UploadedClip | None, Path | None, float, float | None, bool]:
     st.html(
         components.step_header_html(
             "01",
             "Choose a clip",
-            "Upload one NFL clip. The backend samples evidence frames across the clip.",
+            f"Upload one NFL clip and crop to the action window (max {max_window_seconds:g}s).",
         )
     )
     current = st.session_state.get(CLIP_PATH_KEY)
     current_clip = current if isinstance(current, Path) and current.is_file() else None
     if current_clip is not None:
+        clip_key = f"path:{current_clip}"
+        duration = _clip_duration(clip_key, current_clip, None)
+        preview_start, preview_end = (
+            _init_window_state(clip_key, duration, max_window_seconds)
+            if duration is not None
+            else (0.0, None)
+        )
         with st.container(key="clip-preview"):
             st.video(
                 str(current_clip),
                 format=runtime.video_mime_type(current_clip),
+                start_time=preview_start,
+                end_time=preview_end,
                 alt=f"Preview of {current_clip.name}",
             )
             st.html(
@@ -104,13 +200,18 @@ def _render_clip_step() -> tuple[_UploadedClip | None, Path | None]:
                     current_clip.stat().st_size,
                 )
             )
+        start_seconds, end_seconds, window_valid = (
+            _render_action_window(clip_key, duration, max_window_seconds)
+            if duration is not None
+            else (0.0, None, False)
+        )
         st.button(
             "Replace clip",
             key="replace-clip",
             icon=":material/upload:",
             on_click=_clear_clip,
         )
-        return None, current_clip
+        return None, current_clip, start_seconds, end_seconds, window_valid
     with st.container(key="clip-upload"):
         uploaded = st.file_uploader(
             "Upload one clip",
@@ -121,10 +222,19 @@ def _render_clip_step() -> tuple[_UploadedClip | None, Path | None]:
         )
     if uploaded is not None:
         data = uploaded.getvalue()
+        clip_key = f"upload:{uploaded.name}:{len(data)}"
+        duration = _clip_duration(clip_key, None, uploaded)
+        preview_start, preview_end = (
+            _init_window_state(clip_key, duration, max_window_seconds)
+            if duration is not None
+            else (0.0, None)
+        )
         with st.container(key="clip-preview"):
             st.video(
                 data,
                 format=uploaded.type or "video/mp4",
+                start_time=preview_start,
+                end_time=preview_end,
                 alt=f"Preview of {uploaded.name}",
             )
             st.html(
@@ -134,7 +244,13 @@ def _render_clip_step() -> tuple[_UploadedClip | None, Path | None]:
                     len(data),
                 )
             )
-    return uploaded, None
+        start_seconds, end_seconds, window_valid = (
+            _render_action_window(clip_key, duration, max_window_seconds)
+            if duration is not None
+            else (0.0, None, False)
+        )
+        return uploaded, None, start_seconds, end_seconds, window_valid
+    return None, None, 0.0, None, False
 
 
 def _render_question_step() -> None:
@@ -157,13 +273,20 @@ def _render_question_step() -> None:
 def _render_form(
     retrieval: RetrievalSettings,
     agentos: AgentOSSettings,
+    max_window_seconds: float,
 ) -> None:
     stored_error = st.session_state.pop(ERROR_KEY, None)
     if isinstance(stored_error, tuple) and len(stored_error) == 2:
         title, message = stored_error
         st.html(components.error_html(str(message), title=str(title)))
     with st.container(key="workbench"):
-        uploaded, current_clip = _render_clip_step()
+        (
+            uploaded,
+            current_clip,
+            start_seconds,
+            end_seconds,
+            window_valid,
+        ) = _render_clip_step(max_window_seconds)
         st.html(components.divider_html())
         _render_question_step()
         st.html(components.divider_html())
@@ -182,7 +305,9 @@ def _render_form(
             type="primary",
             icon=":material/play_arrow:",
             width="stretch",
-            disabled=(uploaded is None and current_clip is None) or not question,
+            disabled=(uploaded is None and current_clip is None)
+            or not question
+            or not window_valid,
         )
 
     error_slot = st.empty()
@@ -211,11 +336,16 @@ def _render_form(
         return
 
     st.session_state[CLIP_PATH_KEY] = clip_path
-    st.session_state[PENDING_KEY] = (question, clip_path)
+    st.session_state[PENDING_KEY] = runtime.PendingReview(
+        question=question,
+        clip_path=clip_path,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    )
     st.rerun()
 
 
-def _run_pending_review(question: str, clip_path: Path, agentos: AgentOSSettings) -> None:
+def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
     if st.session_state.get(RUNNING_KEY):
         return
 
@@ -223,7 +353,13 @@ def _run_pending_review(question: str, clip_path: Path, agentos: AgentOSSettings
     outcome: runtime.ReviewOutcome | None = None
     error: tuple[str, str] | None = None
     try:
-        outcome = runtime.run_review(question, clip_path, agentos=agentos)
+        outcome = runtime.run_review(
+            pending.question,
+            pending.clip_path,
+            agentos=agentos,
+            start_seconds=pending.start_seconds,
+            end_seconds=pending.end_seconds,
+        )
     except (
         NoRulebookResultsError,
         VideoProcessingError,
@@ -240,8 +376,8 @@ def _run_pending_review(question: str, clip_path: Path, agentos: AgentOSSettings
 
     st.session_state.pop(PENDING_KEY, None)
     if error is not None or outcome is None:
-        st.session_state[CLIP_PATH_KEY] = clip_path
-        st.session_state[QUESTION_KEY] = question
+        st.session_state[CLIP_PATH_KEY] = pending.clip_path
+        st.session_state[QUESTION_KEY] = pending.question
         st.session_state[ERROR_KEY] = error or (
             "Review failed",
             "The review service returned no result. Try again in a moment.",
@@ -251,20 +387,23 @@ def _run_pending_review(question: str, clip_path: Path, agentos: AgentOSSettings
         return
 
     st.session_state[RESULT_KEY] = outcome
-    st.session_state[CLIP_PATH_KEY] = clip_path
+    st.session_state[CLIP_PATH_KEY] = pending.clip_path
     st.session_state.pop(ERROR_KEY, None)
     st.session_state[SCROLL_TOP_KEY] = True
     st.rerun()
 
 
-def _render_loading(question: str, clip_path: Path, agentos: AgentOSSettings) -> None:
+def _render_loading(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
     st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
     with st.container(key="loading-view"):
         st.html(
-            components.loading_html(clip_name=clip_path.name, question=question),
+            components.loading_html(
+                clip_name=pending.clip_path.name,
+                question=pending.question,
+            ),
             unsafe_allow_javascript=True,
         )
-    _run_pending_review(question, clip_path, agentos)
+    _run_pending_review(pending, agentos)
 
 
 def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False) -> None:
@@ -291,6 +430,8 @@ def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False)
             st.video(
                 str(outcome.clip_path),
                 format=runtime.video_mime_type(outcome.clip_path),
+                start_time=outcome.start_seconds,
+                end_time=outcome.end_seconds,
                 alt=f"Clip being reviewed: {outcome.clip_path.name}",
             )
             st.html(
@@ -334,24 +475,21 @@ def main() -> None:
     settings = runtime.get_settings()
     scroll_top = bool(st.session_state.pop(SCROLL_TOP_KEY, False))
     pending = st.session_state.get(PENDING_KEY)
-    valid_pending: tuple[str, Path] | None = None
-    if (
-        isinstance(pending, tuple)
-        and len(pending) == 2
-        and isinstance(pending[0], str)
-        and isinstance(pending[1], Path)
-    ):
-        valid_pending = pending
+    valid_pending = pending if isinstance(pending, runtime.PendingReview) else None
     with st.container(key="page"):
         outcome = st.session_state.get(RESULT_KEY)
         if valid_pending is not None:
-            _render_loading(valid_pending[0], valid_pending[1], settings.agentos)
+            _render_loading(valid_pending, settings.agentos)
         elif isinstance(outcome, runtime.ReviewOutcome):
             _render_results(outcome, scroll_top=scroll_top)
         else:
             st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
             st.html(components.hero_html())
-            _render_form(settings.retrieval, settings.agentos)
+            _render_form(
+                settings.retrieval,
+                settings.agentos,
+                settings.video.max_window_seconds,
+            )
             if scroll_top:
                 st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
 

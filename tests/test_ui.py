@@ -256,11 +256,18 @@ def test_run_review_returns_backend_frames(
         ),
         frames=frames,
     )
-    calls: list[tuple[str, Path, object]] = []
+    calls: list[tuple[str, Path, object, float, float | None]] = []
 
-    def fake_request(question: str, source: Path, agentos: object) -> ClipReviewResult:
+    def fake_request(
+        question: str,
+        source: Path,
+        agentos: object,
+        *,
+        start_seconds: float = 0.0,
+        end_seconds: float | None = None,
+    ) -> ClipReviewResult:
         assert agentos == settings.agentos
-        calls.append((question, source, agentos))
+        calls.append((question, source, agentos, start_seconds, end_seconds))
         return result
 
     monkeypatch.setattr(runtime, "request_review", fake_request)
@@ -269,13 +276,41 @@ def test_run_review_returns_backend_frames(
         "Was there a foul?",
         clip_path,
         agentos=settings.agentos,
+        start_seconds=1.5,
+        end_seconds=9.0,
     )
 
-    assert calls == [("Was there a foul?", clip_path, settings.agentos)]
+    assert calls == [("Was there a foul?", clip_path, settings.agentos, 1.5, 9.0)]
     assert outcome.verdict == result.verdict
     assert outcome.question == "Was there a foul?"
     assert outcome.clip_path == clip_path
     assert outcome.frames == tuple(frames)
+    assert outcome.start_seconds == 1.5
+    assert outcome.end_seconds == 9.0
+
+
+def test_app_enforces_max_action_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.session_state["current_clip"] = clip
+    at.run()
+
+    assert not at.exception
+    assert len(at.slider) == 1
+    assert at.slider[0].value == (0.0, 15.0)
+    review_button = next(button for button in at.button if button.label == "Review clip")
+    assert not review_button.disabled
+
+    at.slider[0].set_value((5.0, 25.0)).run()
+
+    review_button = next(button for button in at.button if button.label == "Review clip")
+    assert review_button.disabled
+    assert any("Action window too long" in html.value for html in at.html)
 
 
 def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
@@ -299,7 +334,10 @@ def test_pending_review_shows_only_loader(tmp_path: Path) -> None:
     clip.write_bytes(b"video")
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
     at.session_state["current_clip"] = clip
-    at.session_state["pending_review"] = (DEFAULT_QUESTION, clip)
+    at.session_state["pending_review"] = runtime.PendingReview(
+        question=DEFAULT_QUESTION,
+        clip_path=clip,
+    )
     at.session_state["review_running"] = True
     at.run()
 

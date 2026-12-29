@@ -89,4 +89,62 @@ def test_select_major_frames_samples_whole_clip(
 
 def test_iter_video_frames_rejects_missing_clip(tmp_path: Path) -> None:
     with pytest.raises(VideoProcessingError, match="Could not open video"):
-        list(iter_video_frames(tmp_path / "missing.mp4", target_fps=30.0, max_seconds=30.0))
+        list(iter_video_frames(tmp_path / "missing.mp4", target_fps=30.0, max_window_seconds=15.0))
+
+
+def test_select_major_frames_passes_clip_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    captured: dict[str, object] = {}
+    frame = np.zeros((4, 8, 3), dtype=np.uint8)
+
+    def fake_iter(source: Path, **kwargs: object) -> object:
+        captured.update(kwargs)
+        return iter([(0, 0.0, frame)])
+
+    monkeypatch.setattr(video_processor, "iter_video_frames", fake_iter)
+    settings = VideoSettings(_env_file=None, max_window_seconds=15.0)
+
+    selected = select_major_frames(source, settings, start_seconds=2.0, end_seconds=7.5)
+
+    assert captured == {
+        "target_fps": settings.analysis_fps,
+        "max_window_seconds": 15.0,
+        "start_seconds": 2.0,
+        "end_seconds": 7.5,
+    }
+    assert [frame.timestamp for frame in selected] == [0.0]
+
+
+def test_select_major_frames_rejects_window_longer_than_cap(tmp_path: Path) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    settings = VideoSettings(_env_file=None, max_window_seconds=15.0)
+
+    with pytest.raises(ValueError, match="must not exceed 15"):
+        select_major_frames(source, settings, end_seconds=15.1)
+
+
+def test_probe_video_duration_reads_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+
+    class _Capture:
+        def isOpened(self) -> bool:
+            return True
+
+        def get(self, prop: int) -> float:
+            return 10.0 if prop == cv2.CAP_PROP_FPS else 30.0
+
+        def release(self) -> None:
+            pass
+
+    monkeypatch.setattr(video_processor.cv2, "VideoCapture", lambda path: _Capture())
+
+    assert video_processor.probe_video_duration(source) == 3.0

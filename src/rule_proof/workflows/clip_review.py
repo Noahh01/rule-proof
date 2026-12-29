@@ -1,9 +1,9 @@
 from pathlib import Path
-from typing import cast
+from typing import Self, cast
 
 from agno.run import RunContext
 from agno.workflow import Step, StepInput, StepOutput, Workflow
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from rule_proof.agents.clip_observer import (
     build_clip_observer_agent,
@@ -36,10 +36,14 @@ class ClipReviewInput(BaseModel):
     Attributes:
         question: Question to answer about the clip.
         clip_path: Path to the clip that the workflow should sample.
+        start_seconds: Start of the selected clip window in seconds.
+        end_seconds: Optional end of the selected clip window in seconds.
     """
 
     question: str
     clip_path: Path
+    start_seconds: float = Field(default=0.0, ge=0)
+    end_seconds: float | None = Field(default=None, gt=0)
 
     @field_validator("question")
     @classmethod
@@ -49,6 +53,13 @@ class ClipReviewInput(BaseModel):
         if not question:
             raise ValueError("question must not be empty")
         return question
+
+    @model_validator(mode="after")
+    def _validate_window(self) -> Self:
+        """Validate that the clip window has a positive duration."""
+        if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
+            raise ValueError("end_seconds must be greater than start_seconds")
+        return self
 
 
 class ClipReviewService:
@@ -100,7 +111,12 @@ class ClipReviewService:
         ) -> StepOutput:
             """Select frames from the clip and format the observer message."""
             review = self._clip_input(step_input)
-            frames = select_major_frames(review.clip_path, self._video)
+            frames = select_major_frames(
+                review.clip_path,
+                self._video,
+                start_seconds=review.start_seconds,
+                end_seconds=review.end_seconds,
+            )
             if run_context.session_state is None:
                 run_context.session_state = {}
             run_context.session_state[_FRAMES_SESSION_KEY] = [
@@ -173,15 +189,31 @@ class ClipReviewService:
             return step_input.input
         return ClipReviewInput.model_validate(step_input.input)
 
-    def review(self, question: str, clip_path: Path) -> ClipReviewResult:
+    def review(
+        self,
+        question: str,
+        clip_path: Path,
+        *,
+        start_seconds: float = 0.0,
+        end_seconds: float | None = None,
+    ) -> ClipReviewResult:
         """Observe a clip, retrieve relevant rules, and decide a verdict.
 
         Args:
             question: User's question about the clip.
             clip_path: Path to the clip to analyze.
+            start_seconds: Start of the selected clip window in seconds.
+            end_seconds: Optional end of the selected clip window in seconds.
 
         Returns:
             Structured verdict with sampled evidence frames.
         """
-        result = self._workflow.run(input=ClipReviewInput(question=question, clip_path=clip_path))
+        result = self._workflow.run(
+            input=ClipReviewInput(
+                question=question,
+                clip_path=clip_path,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
+            )
+        )
         return cast(ClipReviewResult, result.content)

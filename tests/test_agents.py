@@ -116,6 +116,27 @@ def test_clip_review_input_requires_clip_path_and_question(tmp_path: Path) -> No
         ClipReviewInput(question="  ", clip_path=clip)
 
 
+def test_clip_review_input_validates_clip_window(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+
+    review = ClipReviewInput(
+        question="Was it a catch?",
+        clip_path=clip,
+        start_seconds=2.0,
+        end_seconds=12.0,
+    )
+
+    assert review.start_seconds == 2.0
+    assert review.end_seconds == 12.0
+    with pytest.raises(ValidationError, match="end_seconds must be greater"):
+        ClipReviewInput(
+            question="Was it a catch?",
+            clip_path=clip,
+            start_seconds=5.0,
+            end_seconds=5.0,
+        )
+
+
 def test_clip_facts_rejects_empty_facts() -> None:
     with pytest.raises(ValidationError, match="must not be empty"):
         ClipFacts(facts="  ")
@@ -461,14 +482,17 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
     calls: list[tuple[str, str]] = []
     agent_inputs: list[object] = []
     dependencies: list[object] = []
-    sampled: list[Path] = []
+    sampled: list[tuple[Path, float, float | None]] = []
 
     def fake_select(
         source: Path,
         video_settings: VideoSettings,
+        *,
+        start_seconds: float = 0.0,
+        end_seconds: float | None = None,
     ) -> list[SelectedFrame]:
         assert video_settings == settings.video
-        sampled.append(source)
+        sampled.append((source, start_seconds, end_seconds))
         return [SelectedFrame(0, 0.0, frame)]
 
     def fake_run(self: object, *, input: object, **kwargs: object) -> SimpleNamespace:
@@ -504,11 +528,11 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         retrieval=settings.retrieval,
         video=settings.video,
     )
-    result = service.review("question", clip_path)
+    result = service.review("question", clip_path, start_seconds=2.5, end_seconds=12.0)
 
     assert isinstance(result, ClipReviewResult)
     assert result.verdict == ClipVerdict(verdict="Penalty", reason="reason")
-    assert sampled == [clip_path]
+    assert sampled == [(clip_path, 2.5, 12.0)]
     assert len(result.frames) == 1
     assert result.frames[0].timestamp == 0.0
     assert result.frames[0].data_url.startswith("data:image/jpeg;base64,")

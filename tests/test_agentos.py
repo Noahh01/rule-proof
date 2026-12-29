@@ -35,7 +35,7 @@ def test_agent_os_app_lists_and_describes_clip_review_workflow(tmp_path: Path) -
     assert [workflow["id"] for workflow in workflows.json()] == ["clip-review"]
     assert detail.status_code == 200
     schema = detail.json()["input_schema"]
-    assert set(schema["properties"]) == {"question", "clip_path"}
+    assert set(schema["properties"]) == {"question", "clip_path", "start_seconds", "end_seconds"}
     assert agents.status_code == 200
     assert agents.json() == []
 

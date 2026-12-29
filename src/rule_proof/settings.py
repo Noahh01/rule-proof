@@ -89,15 +89,15 @@ class VideoSettings(_EnvSettings):
     """Video frame extraction configuration.
 
     Attributes:
-        max_seconds: Maximum clip duration to process.
+        max_window_seconds: Maximum selected clip window duration to process.
         analysis_fps: Target analysis FPS cap; lower-FPS sources use native FPS.
-        selection_fps: Steady frame sampling rate across the clip.
+        selection_fps: Steady frame sampling rate across the selected window.
         observer_image_max_width: Maximum width in pixels for observer images.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
 
-    max_seconds: float = Field(default=30.0, gt=0)
+    max_window_seconds: float = Field(default=15.0, gt=0)
     analysis_fps: float = Field(default=30.0, gt=0)
     selection_fps: float = Field(default=10.0, gt=0)
     observer_image_max_width: int = Field(default=768, gt=0)

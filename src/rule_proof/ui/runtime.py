@@ -1,5 +1,6 @@
 import json
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -9,6 +10,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from rule_proof.agents.models import ClipEvidenceFrame, ClipReviewResult, ClipVerdict
+from rule_proof.services.video_processor import probe_video_duration
 from rule_proof.settings import AgentOSSettings, RetrievalSettings, Settings
 from rule_proof.ui.presets import VIDEO_EXTENSIONS, VIDEO_MIME_TYPES
 
@@ -20,6 +22,16 @@ class AgentOSError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class PendingReview:
+    """Review request waiting to be rendered by the loading screen."""
+
+    question: str
+    clip_path: Path
+    start_seconds: float = 0.0
+    end_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """Finished clip review plus the evidence the UI needs to display it."""
 
@@ -27,6 +39,8 @@ class ReviewOutcome:
     question: str
     clip_path: Path
     frames: tuple[ClipEvidenceFrame, ...]
+    start_seconds: float = 0.0
+    end_seconds: float | None = None
 
 
 @st.cache_resource
@@ -110,6 +124,34 @@ def save_uploaded_clip(
     return target
 
 
+def probe_clip_duration(path: Path) -> float:
+    """Return the duration of a clip path in seconds.
+
+    Args:
+        path: Video clip path.
+
+    Returns:
+        Clip duration in seconds.
+    """
+    return probe_video_duration(path)
+
+
+def probe_uploaded_duration(data: bytes, suffix: str) -> float:
+    """Return the duration of uploaded clip bytes in seconds.
+
+    Args:
+        data: Raw uploaded clip bytes.
+        suffix: Clip filename suffix, used by OpenCV to decode the format.
+
+    Returns:
+        Clip duration in seconds.
+    """
+    with tempfile.TemporaryDirectory() as temp_dir:
+        path = Path(temp_dir) / f"clip{suffix}"
+        path.write_bytes(data)
+        return probe_video_duration(path)
+
+
 def _error_detail(response: httpx.Response) -> str:
     try:
         payload = response.json()
@@ -126,6 +168,9 @@ def request_review(
     question: str,
     clip_path: Path,
     agentos: AgentOSSettings,
+    *,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
 ) -> ClipReviewResult:
     """Run the clip-review workflow through the AgentOS HTTP API.
 
@@ -133,6 +178,8 @@ def request_review(
         question: Question about the clip.
         clip_path: Local path to the clip to analyze.
         agentos: AgentOS endpoint and timeout settings.
+        start_seconds: Start of the selected clip window in seconds.
+        end_seconds: Optional end of the selected clip window in seconds.
 
     Returns:
         Review result returned by the AgentOS workflow.
@@ -140,10 +187,14 @@ def request_review(
     Raises:
         AgentOSError: If the request fails or AgentOS returns an invalid result.
     """
-    payload = {
+    payload: dict[str, object] = {
         "question": question,
         "clip_path": str(clip_path.resolve()),
     }
+    if start_seconds > 0:
+        payload["start_seconds"] = start_seconds
+    if end_seconds is not None:
+        payload["end_seconds"] = end_seconds
     url = f"{agentos.base_url}/workflows/clip-review/runs"
     try:
         response = httpx.post(
@@ -177,6 +228,8 @@ def run_review(
     clip_path: Path,
     *,
     agentos: AgentOSSettings,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
 ) -> ReviewOutcome:
     """Run the AgentOS workflow and package its returned evidence for the UI.
 
@@ -184,14 +237,24 @@ def run_review(
         question: User question about the clip.
         clip_path: Clip to analyze.
         agentos: AgentOS endpoint and timeout settings.
+        start_seconds: Start of the selected clip window in seconds.
+        end_seconds: Optional end of the selected clip window in seconds.
 
     Returns:
         Review outcome with verdict and sampled evidence frames.
     """
-    result = request_review(question, clip_path, agentos)
+    result = request_review(
+        question,
+        clip_path,
+        agentos,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    )
     return ReviewOutcome(
         verdict=result.verdict,
         question=question,
         clip_path=clip_path,
         frames=tuple(result.frames),
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
     )

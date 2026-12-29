@@ -41,7 +41,7 @@ Optional overrides:
 LLM_QUERY_MODEL=...
 LLM_VERDICT_MODEL=...
 RETRIEVAL_DB_PATH=data/lancedb
-VIDEO_MAX_SECONDS=30
+VIDEO_MAX_WINDOW_SECONDS=15
 ```
 
 All configuration lives in `src/rule_proof/settings.py` and is loaded from `.env`
@@ -79,6 +79,9 @@ curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
   -F stream=false
 ```
 
+Add optional `start_seconds` and `end_seconds` fields to review a cropped window
+(max 15 seconds).
+
 ## Run the UI
 
 Start the backend first, then run the UI:
@@ -87,12 +90,12 @@ Start the backend first, then run the UI:
 uv run streamlit run src/rule_proof/ui/app.py
 ```
 
-The UI lets you upload an MP4, MOV, or WebM clip, pick a preset question, and
-review the cited verdict, sampled evidence frames, and reasoning. It saves the
-upload and sends the question and clip path to the AgentOS `clip-review`
-workflow, which extracts frames and returns evidence previews. Set
-`AGENTOS_HOST` and `AGENTOS_PORT` if the API is not at
-`http://127.0.0.1:7777`.
+The UI lets you upload an MP4, MOV, or WebM clip, crop to the action window
+(max 15 seconds), pick a preset question, and review the cited verdict, sampled
+evidence frames, and reasoning. It saves the upload and sends the question, clip
+path, and selected window to the AgentOS `clip-review` workflow, which extracts
+frames and returns evidence previews. Set `AGENTOS_HOST` and `AGENTOS_PORT` if
+the API is not at `http://127.0.0.1:7777`.
 
 ## Evaluate retrieval
 

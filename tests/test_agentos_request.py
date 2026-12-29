@@ -62,6 +62,50 @@ def test_request_review_posts_clip_path_to_clip_review_workflow(
     }
 
 
+def test_request_review_sends_selected_clip_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip_path = tmp_path / "clip.mp4"
+    clip_path.write_bytes(b"video")
+    captured: dict[str, object] = {}
+    request = httpx.Request("POST", "http://127.0.0.1:7777/workflows/clip-review/runs")
+    response = httpx.Response(
+        200,
+        request=request,
+        json={
+            "content": {
+                "verdict": {"verdict": "Penalty", "reason": "Rule [rules.pdf p. 12]."},
+                "frames": [],
+            }
+        },
+    )
+
+    def fake_post(url: str, *, data: dict[str, str], timeout: float) -> httpx.Response:
+        captured.update({"url": url, "data": data, "timeout": timeout})
+        return response
+
+    monkeypatch.setattr(runtime.httpx, "post", fake_post)
+
+    runtime.request_review(
+        "Was there a penalty?",
+        clip_path,
+        AgentOSSettings(_env_file=None),
+        start_seconds=2.5,
+        end_seconds=9.0,
+    )
+
+    data = captured["data"]
+    assert isinstance(data, dict)
+    message = json.loads(data["message"])
+    assert message == {
+        "question": "Was there a penalty?",
+        "clip_path": str(clip_path.resolve()),
+        "start_seconds": 2.5,
+        "end_seconds": 9.0,
+    }
+
+
 def test_agentos_base_url_derives_from_host_and_port() -> None:
     settings = AgentOSSettings(_env_file=None, host="localhost", port=8888)
 
