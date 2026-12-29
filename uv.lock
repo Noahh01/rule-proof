@@ -1976,10 +1976,6 @@ dependencies = [
     { name = "pypdf" },
     { name = "pyyaml" },
     { name = "sentence-transformers" },
-]
-
-[package.optional-dependencies]
-ui = [
     { name = "streamlit" },
 ]
 
@@ -2002,9 +1998,8 @@ requires-dist = [
     { name = "pypdf", specifier = ">=7.4.2" },
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "sentence-transformers", specifier = ">=6.3.0" },
-    { name = "streamlit", marker = "extra == 'ui'", specifier = ">=1.69,<1.70" },
+    { name = "streamlit", specifier = ">=1.69,<1.70" },
 ]
-provides-extras = ["ui"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -1,0 +1,41 @@
+llm:
+  clip_observer:
+    model: qwen/qwen4-max
+    temperature: 0.2
+  clip_query_planner:
+    model: nvidia/nemotron-3.5-super-vl:free
+    temperature: 0.3
+  clip_verdict:
+    model: nvidia/nemotron-3.5-super-vl:free
+    temperature: 0.2
+    reasoning: medium
+  rule_expert:
+    model: qwen/qwen4-max
+    temperature: 0.2
+  timeout_seconds: 120
+  retries: 2
+  delay_between_retries: 1.0
+  exponential_backoff: true
+
+retrieval:
+  db_path: data/lancedb
+  limit: 5
+  candidate_limit: 20
+  neighbor_hits: 2
+  embedding_model: microsoft/harrier-oss-v1-0.6b
+  reranker_model: BAAI/bge-reranker-v2-m3
+
+video_preprocessing:
+  max_window_seconds: 15
+  analysis_fps: 30
+  selection_fps: 10
+  observer_image_max_width: 768
+
+ingest:
+  pdf_path: data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
+  title: 2026 NFL Rulebook
+  chunk_size: 512
+
+agentos:
+  port: 7777
+  timeout_seconds: 180

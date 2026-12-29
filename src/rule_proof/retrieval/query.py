@@ -1,5 +1,4 @@
 from dataclasses import dataclass, replace
-from functools import lru_cache
 
 import lancedb
 from lancedb.rerankers import RRFReranker
@@ -44,16 +43,6 @@ def _table(db: lancedb.DBConnection) -> Table:
     return db.open_table(TABLE_NAME)
 
 
-@lru_cache(maxsize=8)
-def _load_documents_table(uri: str) -> dict[str, DocumentRecord]:
-    """Load and cache all document metadata rows from a LanceDB store."""
-    db = lancedb.connect(uri)
-    if DOCUMENTS_TABLE not in db.list_tables().tables:
-        raise ValueError(f"No {DOCUMENTS_TABLE!r} table in database; run ingest first.")
-    rows = db.open_table(DOCUMENTS_TABLE).to_arrow().to_pylist()
-    return {str(row["doc_id"]): DocumentRecord.model_validate(row) for row in rows}
-
-
 def _load_documents(
     db: lancedb.DBConnection,
     doc_ids: set[str],
@@ -74,7 +63,8 @@ def _load_documents(
         return {}
     if DOCUMENTS_TABLE not in db.list_tables().tables:
         raise ValueError(f"No {DOCUMENTS_TABLE!r} table in database; run ingest first.")
-    documents = _load_documents_table(str(db.uri))
+    rows = db.open_table(DOCUMENTS_TABLE).to_arrow().to_pylist()
+    documents = {str(row["doc_id"]): DocumentRecord.model_validate(row) for row in rows}
     missing = doc_ids - documents.keys()
     if missing:
         raise ValueError(f"Missing document metadata for: {', '.join(sorted(missing))}")

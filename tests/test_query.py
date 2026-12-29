@@ -3,7 +3,6 @@ from pathlib import Path
 import lancedb
 import pytest
 
-from rule_proof.retrieval import query as query_module
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import (
     SearchHit,
@@ -97,19 +96,19 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
     assert hits[0].relevance_score >= hits[1].relevance_score
 
 
-def test_search_chunks_caches_document_metadata(tmp_path: Path) -> None:
+def test_search_chunks_reads_reingested_document_metadata(tmp_path: Path) -> None:
     vector = [1.0] + [0.0] * (VECTOR_DIM - 1)
     write_documents(tmp_path, [_document()])
     write_chunks(tmp_path, [_record(0, "hip-drop tackle rule", vector)])
     db = lancedb.connect(tmp_path)
-    query_module._load_documents_table.cache_clear()
 
     search_chunks(db, "hip-drop", vector, limit=1)
-    search_chunks(db, "hip-drop", vector, limit=1)
+    write_documents(tmp_path, [_document("new-doc")])
+    write_chunks(tmp_path, [_record(0, "hip-drop tackle rule", vector, doc_id="new-doc")])
 
-    info = query_module._load_documents_table.cache_info()
-    assert info.misses == 1
-    assert info.hits == 1
+    hits = search_chunks(db, "hip-drop", vector, limit=1)
+
+    assert hits[0].doc_id == "new-doc"
 
 
 def test_search_chunks_requires_ingested_table(tmp_path: Path) -> None:

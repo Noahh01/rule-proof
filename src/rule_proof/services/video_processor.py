@@ -57,6 +57,34 @@ def probe_video_duration(source: Path) -> float:
     return frame_count / native_fps
 
 
+def validate_window(
+    start_seconds: float,
+    end_seconds: float | None,
+    max_window_seconds: float,
+) -> float:
+    """Validate a clip window and return its duration in seconds.
+
+    Args:
+        start_seconds: Window start in seconds from the clip start.
+        end_seconds: Optional window end in seconds.
+        max_window_seconds: Maximum allowed window duration.
+
+    Returns:
+        Window duration in seconds.
+
+    Raises:
+        ValueError: If the window is invalid or exceeds the maximum.
+    """
+    if start_seconds < 0:
+        raise ValueError("start_seconds must be non-negative")
+    if end_seconds is not None and end_seconds <= start_seconds:
+        raise ValueError("end_seconds must be greater than start_seconds")
+    window_seconds = end_seconds - start_seconds if end_seconds is not None else max_window_seconds
+    if window_seconds > max_window_seconds + 1e-9:
+        raise ValueError(f"Window must not exceed {max_window_seconds:g} seconds")
+    return window_seconds
+
+
 def iter_video_frames(
     source: Path,
     *,
@@ -81,13 +109,7 @@ def iter_video_frames(
         ValueError: If the requested window is invalid or exceeds the maximum.
         VideoProcessingError: If the video cannot be opened or has invalid FPS.
     """
-    if start_seconds < 0:
-        raise ValueError("start_seconds must be non-negative")
-    if end_seconds is not None and end_seconds <= start_seconds:
-        raise ValueError("end_seconds must be greater than start_seconds")
-    window_seconds = end_seconds - start_seconds if end_seconds is not None else max_window_seconds
-    if window_seconds > max_window_seconds + 1e-9:
-        raise ValueError(f"Window must not exceed {max_window_seconds:g} seconds")
+    window_seconds = validate_window(start_seconds, end_seconds, max_window_seconds)
 
     capture = cv2.VideoCapture(str(source))
     if not capture.isOpened():
@@ -237,12 +259,7 @@ def select_major_frames(
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
-    if start_seconds < 0:
-        raise ValueError("start_seconds must be non-negative")
-    if end_seconds is not None and end_seconds <= start_seconds:
-        raise ValueError("end_seconds must be greater than start_seconds")
-    if end_seconds is not None and end_seconds - start_seconds > settings.max_window_seconds + 1e-9:
-        raise ValueError(f"Window must not exceed {settings.max_window_seconds:g} seconds")
+    validate_window(start_seconds, end_seconds, settings.max_window_seconds)
     stat = source.stat()
     frames = _select_major_frames_cached(
         str(source.resolve()),

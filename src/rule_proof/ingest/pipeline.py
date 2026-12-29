@@ -14,8 +14,7 @@ from rule_proof.services.storage import (
     TABLE_NAME,
     ChunkRecord,
     DocumentRecord,
-    write_chunks,
-    write_documents,
+    write_store,
 )
 from rule_proof.settings import IngestSettings, RetrievalSettings
 
@@ -77,8 +76,7 @@ def ingest_pdf(
         )
         for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
     ]
-    write_documents(retrieval.db_path, [document])
-    write_chunks(retrieval.db_path, records)
+    write_store(retrieval.db_path, [document], records)
     return len(records)
 
 

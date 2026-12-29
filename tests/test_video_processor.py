@@ -122,10 +122,10 @@ def test_select_major_frames_passes_clip_window(
 def test_select_major_frames_rejects_window_longer_than_cap(tmp_path: Path) -> None:
     source = tmp_path / "clip.mp4"
     source.write_bytes(b"video")
-    settings = VideoSettings(_env_file=None, max_window_seconds=15.0)
+    settings = VideoSettings(_env_file=None, max_window_seconds=10.0)
 
-    with pytest.raises(ValueError, match="must not exceed 15"):
-        select_major_frames(source, settings, end_seconds=15.1)
+    with pytest.raises(ValueError, match="must not exceed 10"):
+        select_major_frames(source, settings, end_seconds=10.1)
 
 
 def test_select_major_frames_caches_by_clip_window(

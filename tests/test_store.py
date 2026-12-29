@@ -12,6 +12,7 @@ from rule_proof.services.storage import (
     DocumentRecord,
     write_chunks,
     write_documents,
+    write_store,
 )
 
 
@@ -81,3 +82,18 @@ def test_chunk_record_requires_expected_vector_size() -> None:
 def test_chunk_record_requires_ordered_page_range() -> None:
     with pytest.raises(ValidationError):
         _record(page_start=3, page_end=2)
+
+
+def test_write_store_drops_partial_tables_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_dump(self: DocumentRecord) -> dict[str, object]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(DocumentRecord, "model_dump", fail_dump)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        write_store(tmp_path, [_document()], [_record()])
+
+    assert lancedb.connect(tmp_path).list_tables().tables == []

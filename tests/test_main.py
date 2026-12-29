@@ -25,19 +25,18 @@ def _settings(
     tmp_path: Path,
     *,
     pdf_path: Path | None = None,
-    host: str = "127.0.0.1",
     port: int = 7777,
 ) -> Settings:
     return Settings(
         _env_file=None,
-        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="test/model"),
+        llm=LLMSettings(_env_file=None, api_key=SecretStr("key")),
         retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path / "lancedb"),
         ingest=IngestSettings(
             _env_file=None,
             pdf_path=pdf_path or tmp_path / "rulebook.pdf",
             title="2026 NFL Rulebook",
         ),
-        agentos=AgentOSSettings(_env_file=None, host=host, port=port),
+        agentos=AgentOSSettings(_env_file=None, port=port),
     )
 
 
@@ -116,7 +115,7 @@ def test_main_ingests_before_serving(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings = _settings(tmp_path, host="0.0.0.0", port=8000)
+    settings = _settings(tmp_path, port=8000)
     calls: list[str] = []
     served: dict[str, object] = {}
 
@@ -126,13 +125,12 @@ def test_main_ingests_before_serving(
         assert ingest is settings.ingest
         return 0
 
-    class FakeRetrieval:
-        def warm(self) -> None:
-            calls.append("warm-rule")
+    built: dict[str, object] = {}
 
-    def fake_build_rule_agent(config: Settings) -> tuple[object, FakeRetrieval]:
+    def fake_build_rule_agent(config: Settings, retrieval: object) -> object:
         assert config is settings
-        return "rule-agent", FakeRetrieval()
+        built["rule_retrieval"] = retrieval
+        return "rule-agent"
 
     def fake_create_app(
         config: Settings,
@@ -147,10 +145,19 @@ def test_main_ingests_before_serving(
         return "app"
 
     class FakeClipReviewService:
-        def __init__(self, *, llm: object, retrieval: object, video: object) -> None:
+        def __init__(
+            self,
+            *,
+            llm: object,
+            retrieval: object,
+            video: object,
+            retrieval_service: object = None,
+        ) -> None:
             assert llm is settings.llm
             assert retrieval is settings.retrieval
             assert video is settings.video
+            assert retrieval_service is not None
+            built["clip_retrieval"] = retrieval_service
             self.warmed = False
 
         def warm(self) -> None:
@@ -161,18 +168,47 @@ def test_main_ingests_before_serving(
         def workflow(self) -> object:
             return "workflow"
 
-    def fake_run(app: object, *, host: str, port: int) -> None:
+    def fake_run(app: object, *, port: int) -> None:
         calls.append("serve")
-        served.update({"app": app, "host": host, "port": port})
+        served.update({"app": app, "port": port})
+
+    class FakeUI:
+        def __init__(self) -> None:
+            self.terminated = False
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
+
+    ui = FakeUI()
+
+    def fake_popen(command: list[str]) -> FakeUI:
+        calls.append("ui")
+        assert command == [
+            main.sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(main.UI_APP_PATH),
+        ]
+        return ui
 
     monkeypatch.setattr(main, "Settings", lambda: settings)
     monkeypatch.setattr(main, "ensure_rulebook_ingested", fake_ensure)
     monkeypatch.setattr(main, "ClipReviewService", FakeClipReviewService)
     monkeypatch.setattr(main, "_build_rule_agent", fake_build_rule_agent)
     monkeypatch.setattr(main, "create_app", fake_create_app)
+    monkeypatch.setattr(main.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(main.uvicorn, "run", fake_run)
 
     main.main()
 
-    assert calls == ["ingest", "warm-clip", "warm-rule", "serve"]
-    assert served == {"app": "app", "host": "0.0.0.0", "port": 8000}
+    assert calls == ["ingest", "warm-clip", "ui", "serve"]
+    assert built["clip_retrieval"] is built["rule_retrieval"]
+    assert served == {"app": "app", "port": 8000}
+    assert ui.terminated is True

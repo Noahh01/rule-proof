@@ -1,98 +1,229 @@
 # rule-proof
 
-Rulebook-grounded clip review for NFL plays, with cited verdicts.
+**Rulebook-grounded clip review for NFL plays, with cited verdicts.**
+
+> Upload a play, ask a rules question, and get a verdict backed by the official
+> rulebook pages that support it.
 
 `rule-proof` ingests a rulebook PDF into a local LanceDB store, retrieves the
-relevant rule passages for a clip, and uses an Agno workflow to produce a cited
-verdict. It includes a Streamlit UI, an AgentOS API, and local ingestion and
-retrieval evaluation libraries.
+relevant rule passages for a clip, and runs an Agno workflow to produce a cited
+verdict. It ships as a Streamlit UI backed by a local AgentOS API.
 
-## Requirements
+---
+
+## Highlights
+
+- **Clip review** — upload a short clip, pick a question, and get a verdict with
+  reasoning, sampled evidence frames, and rulebook citations.
+- **Rule expert** — chat with a rulebook-grounded agent that cites page numbers.
+- **Hybrid retrieval** — local vector + keyword search, cross-encoder reranking,
+  and neighbor-chunk expansion.
+- **Local-first** — rulebook storage and retrieval stay on your machine; only
+  model calls go to OpenRouter.
+
+## How it works
+
+```mermaid
+flowchart LR
+    PDF["Rulebook PDF"] --> Ingest["Ingest: chunk + embed"] --> DB[("LanceDB")]
+    DB --> Retrieval["Retrieve + rerank"]
+
+    Clip["Clip + question"] --> UI["Streamlit UI :8501"]
+    UI -->|HTTP| API["AgentOS API :7777"]
+    API --> Workflow["Clip-review workflow"]
+    API --> Expert["Rule-expert agent"]
+
+    Workflow --> Preprocess["Video preprocessing"]
+    Preprocess --> Observer["Clip observer"]
+    Observer --> Planner["Query planner"]
+    Planner --> Retrieval
+    Retrieval --> Verdict["Verdict agent"]
+    Verdict --> Result["Cited verdict + evidence"]
+    Expert --> Retrieval
+```
+
+1. The rulebook PDF is split into page-aware chunks and embedded into LanceDB.
+2. Frames from the selected clip window are sampled and sent to the **clip
+   observer**.
+3. The **query planner** turns what happened into rulebook search queries.
+4. Relevant rules are retrieved, reranked, and passed with the clip facts to the
+   **verdict agent**.
+5. The result includes a verdict, reasoning, citations, and evidence frames.
+
+---
+
+## Quick start
+
+**Requirements**
 
 - Python 3.14
 - [uv](https://docs.astral.sh/uv/)
-- An OpenAI-compatible LLM endpoint and API key for clip review
-- The official NFL Rulebook PDF (see below)
+- An [OpenRouter](https://openrouter.ai/) API key
+- The official 2026 NFL Rulebook PDF
 
-## Get the rulebook
-
-The rulebook PDF is not included in this repository. Download the official 2026
-NFL Rulebook from the NFL Football Operations site:
-
-<https://operations.nfl.com/the-rules/nfl-rulebook/>
-
-Save the PDF to the default path:
-
-```text
-data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
-```
-
-or set `INGEST_PDF_PATH` to wherever you saved it. The file is gitignored; do
-not commit it. Ingestion strips front/back matter and keeps the rule pages
-automatically.
-
-## Setup
-
-Install the core dependencies:
+### 1. Install dependencies
 
 ```bash
 uv sync
 ```
 
-For the Streamlit UI, install the optional UI dependencies:
+### 2. Add the rulebook PDF
 
-```bash
-uv sync --extra ui
+Download the official 2026 NFL Rulebook from
+[NFL Football Operations](https://operations.nfl.com/the-rules/nfl-rulebook/)
+and save it to the default path:
+
+```text
+data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
 ```
 
-Create a `.env` file (gitignored) with at least:
+The PDF is gitignored — do not commit it. To store it elsewhere, change
+`ingest.pdf_path` in [`config.yaml`](config.yaml) or set `INGEST_PDF_PATH`.
+
+### 3. Add your API key
+
+```bash
+cp .env.example .env
+```
+
+Then edit `.env`:
 
 ```bash
 LLM_API_KEY=sk-or-...
-LLM_MODEL=openai/gpt-4o-mini
-LLM_BASE_URL=https://openrouter.ai/api/v1
 ```
 
-Optional overrides:
+That is the only required environment setting.
+
+### 4. Run the app
 
 ```bash
-LLM_QUERY_MODEL=...
-LLM_VERDICT_MODEL=...
-LLM_TIMEOUT_SECONDS=120
-INGEST_PDF_PATH=data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
-RETRIEVAL_DB_PATH=data/lancedb
-VIDEO_MAX_WINDOW_SECONDS=15
+uv run rule-proof
 ```
 
-All configuration lives in `src/rule_proof/settings.py` and is loaded from `.env`
-and environment variables.
+Open **<http://localhost:8501>**. Ctrl-C stops the backend and UI together.
 
-The first retrieval run downloads the local embedding and reranker models from
-Hugging Face. After that, retrieval stays on your machine.
+> **First run:** the app ingests the rulebook PDF into `data/lancedb` and
+> downloads the local embedding and reranker models from Hugging Face. This can
+> take a few minutes. After that, retrieval stays local.
 
-## Ingest a rulebook
+---
 
-Start the backend once; it automatically ingests the configured PDF when the
-local LanceDB tables are missing. To ingest explicitly, call
-`rule_proof.ingest.pipeline.ingest_pdf` with the PDF path, `RetrievalSettings`,
-`IngestSettings`, and the document `title`. Re-ingesting replaces the local
-store at `RETRIEVAL_DB_PATH` (default `data/lancedb`).
+## Using the app
 
-## Run the backend (AgentOS API)
+### Clip review
 
-Serve the clip-review workflow and rule-expert agent through AgentOS:
+Upload an MP4, MOV, or WebM clip, crop to the action window (max 15 seconds),
+pick a preset question, and review:
+
+- the verdict and concise reasoning
+- cited rulebook pages
+- sampled evidence frames
+- a downloadable HTML report
+
+### Rule expert
+
+Ask rules questions in a chat backed by the rulebook. Answers include page
+citations, and chat memory stays within the current conversation until you
+start a **New chat**.
+
+`uv run rule-proof` starts the AgentOS backend on `127.0.0.1:7777` and the
+Streamlit UI on port `8501`; the UI talks to the backend over HTTP.
+
+---
+
+## Configuration
+
+The repo ships with [`config.yaml`](config.yaml), the configuration this app was
+built and tested with. **Every setting maps into that file** — change it at your
+discretion (models, temperatures, paths, limits, ports, etc.). The Pydantic
+schema in `src/rule_proof/settings.py` validates values on startup.
+
+The only setting not in `config.yaml` is `LLM_API_KEY`, which belongs in `.env`
+(gitignored) or the environment.
+
+**Precedence:** environment variables > `.env` > `config.yaml`.
+
+Each YAML section maps to a settings group and an environment prefix. A field
+like `llm.timeout_seconds` becomes `LLM_TIMEOUT_SECONDS`; nested agent fields
+use `__`, like `LLM_CLIP_OBSERVER__MODEL`. Override one value without editing
+`config.yaml`:
 
 ```bash
-uv run python -m rule_proof.main
+RETRIEVAL_DB_PATH=data/my-lancedb AGENTOS_PORT=8888 uv run rule-proof
 ```
 
-On startup, `rule_proof.main` ingests `INGEST_PDF_PATH` (default
-`data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf`) when the local LanceDB tables
-are missing. The server listens on `AGENTOS_HOST`/`AGENTOS_PORT` (default
-`127.0.0.1:7777`).
+### LLM (`llm:` / `LLM_*`)
 
-Send a clip-review request as a JSON `message` with a question and a local clip
-path:
+Requests go to OpenRouter through Agno's OpenRouter model. Each agent has its
+own block with `model`, `temperature`, and optional `reasoning` (`default`,
+`off`, `low`, `medium`, `high`; omitted means no reasoning override):
+
+| Agent block | What it runs | Env prefix for its keys |
+|---|---|---|
+| `clip_observer` | Watches sampled clip frames (model must accept images) | `LLM_CLIP_OBSERVER__*` |
+| `clip_query_planner` | Turns clip facts into rulebook search queries | `LLM_CLIP_QUERY_PLANNER__*` |
+| `clip_verdict` | Produces the cited verdict from facts + rule context | `LLM_CLIP_VERDICT__*` |
+| `rule_expert` | Answers rulebook chat questions | `LLM_RULE_EXPERT__*` |
+
+Shared LLM settings:
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| — | `LLM_API_KEY` | OpenRouter API key (required) |
+| `timeout_seconds` | `LLM_TIMEOUT_SECONDS` | Per-request LLM timeout |
+| `retries` | `LLM_RETRIES` | Retries after retryable provider errors |
+| `delay_between_retries` | `LLM_DELAY_BETWEEN_RETRIES` | Base delay between retries |
+| `exponential_backoff` | `LLM_EXPONENTIAL_BACKOFF` | Double retry delay each attempt |
+
+### Retrieval (`retrieval:` / `RETRIEVAL_*`)
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| `db_path` | `RETRIEVAL_DB_PATH` | Local LanceDB store directory |
+| `limit` | `RETRIEVAL_LIMIT` | Ranked rule chunks kept per request |
+| `candidate_limit` | `RETRIEVAL_CANDIDATE_LIMIT` | Hybrid-search candidates per query |
+| `neighbor_hits` | `RETRIEVAL_NEIGHBOR_HITS` | Top hits expanded with adjacent chunks |
+| `embedding_model` | `RETRIEVAL_EMBEDDING_MODEL` | Embedding model ID |
+| `reranker_model` | `RETRIEVAL_RERANKER_MODEL` | Cross-encoder reranker ID |
+
+### Video preprocessing (`video_preprocessing:` / `VIDEO_*`)
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| `max_window_seconds` | `VIDEO_MAX_WINDOW_SECONDS` | Maximum review window (capped at 15) |
+| `analysis_fps` | `VIDEO_ANALYSIS_FPS` | Target analysis FPS cap |
+| `selection_fps` | `VIDEO_SELECTION_FPS` | Steady frame sampling rate |
+| `observer_image_max_width` | `VIDEO_OBSERVER_IMAGE_MAX_WIDTH` | Max image width sent to the observer |
+
+### Ingestion (`ingest:` / `INGEST_*`)
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| `pdf_path` | `INGEST_PDF_PATH` | Rulebook PDF to ingest |
+| `title` | `INGEST_TITLE` | Title stored with the document |
+| `chunk_size` | `INGEST_CHUNK_SIZE` | Maximum tokens per chunk |
+
+The app ingests the PDF automatically when the local tables are missing.
+Re-ingesting via `rule_proof.ingest.pipeline.ingest_pdf` replaces the local
+store.
+
+### Backend (`agentos:` / `AGENTOS_*`)
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| `port` | `AGENTOS_PORT` | Local AgentOS/backend port |
+| `timeout_seconds` | `AGENTOS_TIMEOUT_SECONDS` | UI timeout for a workflow run |
+
+The UI always connects to the backend on `127.0.0.1` at `AGENTOS_PORT`.
+
+---
+
+## AgentOS API
+
+While the app is running, the backend exposes the AgentOS API on
+`http://127.0.0.1:7777` (or `AGENTOS_PORT`).
+
+**Clip review**
 
 ```bash
 curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
@@ -100,47 +231,26 @@ curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
   -F stream=false
 ```
 
-Add optional `start_seconds` and `end_seconds` fields to review a cropped window
-(max 15 seconds). Rule-expert chat is available at
-`POST /agents/rule-expert/runs` with `message`, `session_id`, and `stream=false`.
+Add optional `start_seconds` and `end_seconds` fields to review a cropped
+window (max 15 seconds).
 
-## Run the UI
-
-Start the backend first, then run the UI:
+**Rule expert chat**
 
 ```bash
-uv run streamlit run src/rule_proof/ui/app.py
+curl -X POST http://127.0.0.1:7777/agents/rule-expert/runs \
+  -F 'message=What makes a catch complete?' \
+  -F session_id=session-1 \
+  -F stream=false
 ```
 
-The UI has two modes. **Clip review** lets you upload an MP4, MOV, or WebM clip,
-crop to the action window (max 15 seconds), pick a preset question, and review
-the cited verdict, sampled evidence frames, and reasoning. **Rule expert** lets
-you chat with a rulebook-grounded agent that answers rule questions with cited
-pages; chat memory is scoped to the current conversation and New chat clears it.
-
-Clip reviews send the question, clip path, and selected window to the AgentOS
-`clip-review` workflow. Rule expert chat uses the AgentOS `rule-expert` agent
-with a local rulebook search tool. Set `AGENTOS_HOST` and `AGENTOS_PORT` if the
-API is not at `http://127.0.0.1:7777`.
+---
 
 ## Evaluate retrieval
 
 `rule_proof.eval.run_eval` scores retrieval on the labeled dataset in
 `evals/nfl_rulebook.yaml` without calling an LLM.
 
-## Project layout
-
-| Path | Purpose |
-|---|---|
-| `src/rule_proof/settings.py` | Pydantic settings loaded from `.env` and environment |
-| `src/rule_proof/ingest/` | PDF extraction and token-budgeted chunking |
-| `src/rule_proof/retrieval/` | Hybrid search, reranking, neighbors, and eval |
-| `src/rule_proof/services/` | LanceDB storage, LLM models, and video frame sampling |
-| `src/rule_proof/agents/` | Agno clip agents and the rule-expert chat agent |
-| `src/rule_proof/workflows/clip_review.py` | End-to-end clip-review workflow |
-| `src/rule_proof/main.py` | Backend entry point: auto-ingest and AgentOS API |
-| `src/rule_proof/ui/` | Streamlit interface |
-| `evals/nfl_rulebook.yaml` | Labeled NFL retrieval evaluation cases |
+---
 
 ## Development
 
@@ -150,5 +260,29 @@ uv run ruff format --check .
 uv run pytest
 ```
 
-Do not commit `*.pdf`, video clips, `.env`, credentials, or local files under
-`data/`.
+Please do not commit `*.pdf`, video clips, `.env`, credentials, or local files
+under `data/`.
+
+## Project layout
+
+| Path | Purpose |
+|---|---|
+| `config.yaml` | Shipped defaults for models, retrieval, video, ingest, and backend |
+| `src/rule_proof/settings.py` | Pydantic settings loaded from `config.yaml`, `.env`, and environment |
+| `src/rule_proof/ingest/` | PDF extraction and token-budgeted chunking |
+| `src/rule_proof/retrieval/` | Hybrid search, reranking, neighbors, and eval |
+| `src/rule_proof/services/` | LanceDB storage, LLM models, and video frame sampling |
+| `src/rule_proof/agents/` | Agno clip agents and the rule-expert chat agent |
+| `src/rule_proof/workflows/clip_review.py` | End-to-end clip-review workflow |
+| `src/rule_proof/main.py` | Entry point: ingest rulebook, serve AgentOS API, launch UI |
+| `src/rule_proof/ui/` | Streamlit interface |
+| `evals/nfl_rulebook.yaml` | Labeled NFL retrieval evaluation cases |
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Noah Hammoud.
+
+*Not affiliated with or endorsed by the NFL. The rulebook PDF is not
+redistributed here — download it from the official source above.*

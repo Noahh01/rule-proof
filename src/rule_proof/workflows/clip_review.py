@@ -24,12 +24,7 @@ from rule_proof.agents.models import (
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.llm import ChatModelService
 from rule_proof.services.video_processor import jpeg_data_url, select_major_frames
-from rule_proof.settings import (
-    MAX_WINDOW_SECONDS,
-    LLMSettings,
-    RetrievalSettings,
-    VideoSettings,
-)
+from rule_proof.settings import LLMSettings, RetrievalSettings, VideoSettings
 
 _THUMBNAIL_MAX_WIDTH = 480
 _FRAMES_SESSION_KEY = "clip_review_frames"
@@ -61,14 +56,9 @@ class ClipReviewInput(BaseModel):
 
     @model_validator(mode="after")
     def _validate_window(self) -> Self:
-        """Validate that the clip window has a valid duration within the cap."""
+        """Validate that the clip window has a positive duration."""
         if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
             raise ValueError("end_seconds must be greater than start_seconds")
-        if (
-            self.end_seconds is not None
-            and self.end_seconds - self.start_seconds > MAX_WINDOW_SECONDS
-        ):
-            raise ValueError(f"clip window must not exceed {MAX_WINDOW_SECONDS:g} seconds")
         return self
 
 
@@ -80,6 +70,8 @@ class ClipReviewService:
         llm: LLMSettings,
         retrieval: RetrievalSettings,
         video: VideoSettings,
+        *,
+        retrieval_service: RetrievalService | None = None,
     ) -> None:
         """Initialize the workflow and its agents.
 
@@ -87,24 +79,35 @@ class ClipReviewService:
             llm: LLM endpoint and model settings.
             retrieval: Local rulebook retrieval settings.
             video: Frame extraction settings.
+            retrieval_service: Optional shared retrieval service to reuse.
         """
         models = ChatModelService(llm)
-        observer_model = llm.require_model()
-        query_model = llm.query_model or observer_model
-        verdict_model = llm.verdict_model or observer_model
+        observer = llm.clip_observer
+        query_planner = llm.clip_query_planner
+        verdict = llm.clip_verdict
         self._video = video
-        self._observer = build_clip_observer_agent(models.build(observer_model))
+        self._observer = build_clip_observer_agent(
+            models.build(
+                observer.model,
+                temperature=observer.temperature,
+                reasoning=observer.reasoning,
+            )
+        )
         self._query_planner = build_clip_query_planner_agent(
-            models.build(query_model, temperature=llm.query_temperature)
+            models.build(
+                query_planner.model,
+                temperature=query_planner.temperature,
+                reasoning=query_planner.reasoning,
+            )
         )
         self._verdict = build_clip_verdict_agent(
             models.build(
-                verdict_model,
-                temperature=llm.verdict_temperature,
-                reasoning=llm.verdict_reasoning,
+                verdict.model,
+                temperature=verdict.temperature,
+                reasoning=verdict.reasoning,
             )
         )
-        self._retrieval = RetrievalService(retrieval)
+        self._retrieval = retrieval_service or RetrievalService(retrieval)
         self._workflow = self._build_workflow()
 
     @property

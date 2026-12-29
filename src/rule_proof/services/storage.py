@@ -98,6 +98,17 @@ def chunks_schema() -> pa.Schema:
     )
 
 
+def _create_documents_table(db: lancedb.DBConnection, records: list[DocumentRecord]) -> None:
+    rows = [record.model_dump() for record in records]
+    db.create_table(DOCUMENTS_TABLE, data=rows, schema=documents_schema(), mode="overwrite")
+
+
+def _create_chunks_table(db: lancedb.DBConnection, records: list[ChunkRecord]) -> None:
+    rows = [record.model_dump() for record in records]
+    table = db.create_table(TABLE_NAME, data=rows, schema=chunks_schema(), mode="overwrite")
+    table.create_index("text", config=FTS())
+
+
 def write_documents(db_path: Path, records: list[DocumentRecord]) -> None:
     """Create or overwrite the documents table in LanceDB.
 
@@ -105,9 +116,7 @@ def write_documents(db_path: Path, records: list[DocumentRecord]) -> None:
         db_path: Local LanceDB directory.
         records: Source document records to write.
     """
-    db = lancedb.connect(db_path)
-    rows = [record.model_dump() for record in records]
-    db.create_table(DOCUMENTS_TABLE, data=rows, schema=documents_schema(), mode="overwrite")
+    _create_documents_table(lancedb.connect(db_path), records)
 
 
 def write_chunks(db_path: Path, records: list[ChunkRecord]) -> None:
@@ -117,7 +126,26 @@ def write_chunks(db_path: Path, records: list[ChunkRecord]) -> None:
         db_path: Local LanceDB directory.
         records: Chunk records to write.
     """
+    _create_chunks_table(lancedb.connect(db_path), records)
+
+
+def write_store(
+    db_path: Path,
+    documents: list[DocumentRecord],
+    chunks: list[ChunkRecord],
+) -> None:
+    """Overwrite the documents and chunks tables, dropping both on failure.
+
+    Args:
+        db_path: Local LanceDB directory.
+        documents: Source document records to write.
+        chunks: Chunk records to write.
+    """
     db = lancedb.connect(db_path)
-    rows = [record.model_dump() for record in records]
-    table = db.create_table(TABLE_NAME, data=rows, schema=chunks_schema(), mode="overwrite")
-    table.create_index("text", config=FTS())
+    try:
+        _create_chunks_table(db, chunks)
+        _create_documents_table(db, documents)
+    except Exception:
+        db.drop_table(TABLE_NAME, ignore_missing=True)
+        db.drop_table(DOCUMENTS_TABLE, ignore_missing=True)
+        raise

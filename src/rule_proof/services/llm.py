@@ -1,4 +1,4 @@
-from agno.models.openai import OpenAIChat
+from agno.models.openrouter import OpenRouter
 
 from rule_proof.settings import LLMSettings, ReasoningMode
 
@@ -23,37 +23,33 @@ class ChatModelService:
         """
         self._settings = settings
         self._api_key = settings.require_api_key()
-        self._default_model = settings.require_model()
-        self._models: dict[tuple[str, float, ReasoningMode], OpenAIChat] = {}
+        self._models: dict[tuple[str, float, ReasoningMode], OpenRouter] = {}
 
     def build(
         self,
         model: str,
         *,
-        temperature: float | None = None,
+        temperature: float,
         reasoning: ReasoningMode = "default",
-    ) -> OpenAIChat:
+    ) -> OpenRouter:
         """Return a cached Agno chat model for a model slug.
 
         Args:
             model: Model slug to request.
-            temperature: Optional sampling temperature override.
+            temperature: Sampling temperature.
             reasoning: Optional OpenRouter reasoning mode override.
 
         Returns:
             Configured Agno chat model shared per model, temperature, and reasoning.
         """
-        resolved_model = model or self._default_model
-        resolved_temperature = self._settings.temperature if temperature is None else temperature
-        key = (resolved_model, resolved_temperature, reasoning)
+        resolved_model = model.strip()
+        key = (resolved_model, temperature, reasoning)
         cached = self._models.get(key)
         if cached is None:
-            cached = OpenAIChat(
+            cached = OpenRouter(
                 id=resolved_model,
                 api_key=self._api_key,
-                base_url=self._settings.base_url,
-                temperature=resolved_temperature,
-                top_p=self._settings.top_p,
+                temperature=temperature,
                 timeout=self._settings.timeout_seconds,
                 extra_body=_reasoning_extra_body(reasoning),
                 retries=self._settings.retries,

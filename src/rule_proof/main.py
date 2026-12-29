@@ -1,4 +1,7 @@
 import logging
+import subprocess
+import sys
+from pathlib import Path
 
 import uvicorn
 from agno.agent import Agent
@@ -15,18 +18,22 @@ from rule_proof.settings import Settings
 from rule_proof.workflows import ClipReviewService
 
 logger = logging.getLogger(__name__)
+UI_APP_PATH = Path(__file__).parent / "ui" / "app.py"
 
 
-def _build_rule_agent(settings: Settings) -> tuple[Agent, RetrievalService]:
-    """Build the rule expert agent and the retrieval service it searches."""
-    retrieval = RetrievalService(settings.retrieval)
-    model = ChatModelService(settings.llm).build(settings.llm.require_model())
-    agent = build_rule_expert_agent(
+def _build_rule_agent(settings: Settings, retrieval: RetrievalService) -> Agent:
+    """Build the rule expert agent backed by a retrieval service."""
+    expert = settings.llm.rule_expert
+    model = ChatModelService(settings.llm).build(
+        expert.model,
+        temperature=expert.temperature,
+        reasoning=expert.reasoning,
+    )
+    return build_rule_expert_agent(
         model,
         retrieval=retrieval,
         db=InMemoryDb(),
     )
-    return agent, retrieval
 
 
 def build_agent_os(
@@ -47,21 +54,22 @@ def build_agent_os(
         Configured AgentOS instance with the workflow and agent registered.
     """
     resolved = settings or Settings()
-    resolved_clip = clip_service or ClipReviewService(
-        llm=resolved.llm,
-        retrieval=resolved.retrieval,
-        video=resolved.video,
-    )
-    resolved_rule = rule_agent
-    if resolved_rule is None:
-        resolved_rule, _ = _build_rule_agent(resolved)
+    if clip_service is None or rule_agent is None:
+        retrieval = RetrievalService(resolved.retrieval)
+        clip_service = clip_service or ClipReviewService(
+            llm=resolved.llm,
+            retrieval=resolved.retrieval,
+            video=resolved.video,
+            retrieval_service=retrieval,
+        )
+        rule_agent = rule_agent or _build_rule_agent(resolved, retrieval)
     return AgentOS(
         id="rule-proof",
         name="rule-proof",
         description="Rulebook-grounded NFL clip review and rulebook chat.",
         version=__version__,
-        agents=[resolved_rule],
-        workflows=[resolved_clip.workflow],
+        agents=[rule_agent],
+        workflows=[clip_service.workflow],
         telemetry=False,
     )
 
@@ -91,7 +99,7 @@ def create_app(
 
 
 def main() -> None:
-    """Ingest the rulebook if needed and serve the AgentOS API."""
+    """Ingest the rulebook if needed, serve the AgentOS API, and launch the UI."""
     settings = Settings()
     ingested = ensure_rulebook_ingested(settings.retrieval, settings.ingest)
     if ingested:
@@ -100,19 +108,26 @@ def main() -> None:
             ingested,
             settings.retrieval.db_path,
         )
+    retrieval = RetrievalService(settings.retrieval)
     clip_service = ClipReviewService(
         llm=settings.llm,
         retrieval=settings.retrieval,
         video=settings.video,
+        retrieval_service=retrieval,
     )
-    rule_agent, rule_retrieval = _build_rule_agent(settings)
+    rule_agent = _build_rule_agent(settings, retrieval)
     clip_service.warm()
-    rule_retrieval.warm()
-    uvicorn.run(
-        create_app(settings, clip_service=clip_service, rule_agent=rule_agent),
-        host=settings.agentos.host,
-        port=settings.agentos.port,
-    )
+    app = create_app(settings, clip_service=clip_service, rule_agent=rule_agent)
+    ui = subprocess.Popen([sys.executable, "-m", "streamlit", "run", str(UI_APP_PATH)])
+    try:
+        uvicorn.run(app, port=settings.agentos.port)
+    finally:
+        ui.terminate()
+        try:
+            ui.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            ui.kill()
+            ui.wait()
 
 
 if __name__ == "__main__":

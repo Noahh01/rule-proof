@@ -27,7 +27,7 @@ from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalServic
 from rule_proof.services.llm import ChatModelService
 from rule_proof.services.video_processor import SelectedFrame
 from rule_proof.settings import (
-    DEFAULT_LLM_BASE_URL,
+    AgentModelSettings,
     LLMSettings,
     RetrievalSettings,
     Settings,
@@ -135,13 +135,6 @@ def test_clip_review_input_validates_clip_window(tmp_path: Path) -> None:
             start_seconds=5.0,
             end_seconds=5.0,
         )
-    with pytest.raises(ValidationError, match="must not exceed 15"):
-        ClipReviewInput(
-            question="Was it a catch?",
-            clip_path=clip,
-            start_seconds=0.0,
-            end_seconds=15.1,
-        )
 
 
 def test_clip_facts_rejects_empty_facts() -> None:
@@ -221,19 +214,13 @@ def test_build_clip_verdict_prompt_requires_context() -> None:
 
 
 def test_chat_model_service_uses_settings_and_sampling() -> None:
-    settings = LLMSettings(
-        _env_file=None,
-        api_key=SecretStr("key"),
-        model="z-ai/glm-5.3-flash",
-        base_url="https://openrouter.ai/api/v1",
-    )
+    settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
 
-    model = ChatModelService(settings).build("z-ai/glm-5.3-flash")
+    model = ChatModelService(settings).build("z-ai/glm-5.3-flash", temperature=0.2)
 
     assert model.id == "z-ai/glm-5.3-flash"
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
-    assert model.top_p == 0.95
     assert model.timeout == 120.0
     assert model.retries == 2
     assert model.delay_between_retries == 1.0
@@ -244,13 +231,12 @@ def test_chat_model_service_applies_retry_settings() -> None:
     settings = LLMSettings(
         _env_file=None,
         api_key=SecretStr("key"),
-        model="test/model",
         retries=4,
         delay_between_retries=0.5,
         exponential_backoff=False,
     )
 
-    model = ChatModelService(settings).build("test/model")
+    model = ChatModelService(settings).build("test/model", temperature=0.2)
 
     assert model.retries == 4
     assert model.delay_between_retries == 0.5
@@ -258,27 +244,20 @@ def test_chat_model_service_applies_retry_settings() -> None:
 
 
 def test_chat_model_service_applies_temperature_override() -> None:
-    settings = LLMSettings(
-        _env_file=None,
-        api_key=SecretStr("key"),
-        model="test/model",
-        base_url="https://openrouter.ai/api/v1",
-    )
+    settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
 
     model = ChatModelService(settings).build("test/model", temperature=0.6)
 
     assert model.temperature == 0.6
-    assert model.top_p == 0.95
 
 
 def test_llm_settings_define_sampling_defaults() -> None:
     settings = LLMSettings(_env_file=None)
 
-    assert settings.temperature == 0.2
-    assert settings.query_temperature == 0.3
-    assert settings.verdict_temperature == 0.2
-    assert settings.verdict_reasoning == "medium"
-    assert settings.top_p == 0.95
+    assert settings.clip_observer.temperature == 0.2
+    assert settings.clip_query_planner.temperature == 0.3
+    assert settings.clip_verdict.temperature == 0.2
+    assert settings.clip_verdict.reasoning == "medium"
     assert settings.timeout_seconds == 120.0
     assert settings.retries == 2
     assert settings.delay_between_retries == 1.0
@@ -286,32 +265,24 @@ def test_llm_settings_define_sampling_defaults() -> None:
 
 
 def test_chat_model_service_configures_verdict_reasoning() -> None:
-    settings = LLMSettings(
-        _env_file=None,
-        api_key=SecretStr("key"),
-        model="test/model",
-        verdict_reasoning="medium",
-    )
+    settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
+    verdict = settings.clip_verdict
 
     model = ChatModelService(settings).build(
-        "test/model",
-        reasoning=settings.verdict_reasoning,
+        verdict.model,
+        temperature=verdict.temperature,
+        reasoning=verdict.reasoning,
     )
 
     assert model.extra_body == {"reasoning": {"effort": "medium"}}
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
-    settings = LLMSettings(
-        _env_file=None,
-        api_key=SecretStr("shared-key"),
-        model="test/shared-model",
-        base_url="https://example.test/v1",
-    )
+    settings = LLMSettings(_env_file=None, api_key=SecretStr("shared-key"))
     service = ChatModelService(settings)
 
-    first = service.build("test/shared-model")
-    second = service.build("test/shared-model")
+    first = service.build("test/shared-model", temperature=0.2)
+    second = service.build("test/shared-model", temperature=0.2)
     warmer = service.build("test/shared-model", temperature=0.8)
 
     assert first is second
@@ -320,26 +291,31 @@ def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
     assert first.get_client() is second.get_client()
 
 
-def test_settings_default_to_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
-
+def test_llm_settings_load_default_models_from_yaml() -> None:
     settings = Settings(_env_file=None, llm=LLMSettings(_env_file=None))
 
-    assert settings.llm.base_url == DEFAULT_LLM_BASE_URL
+    assert settings.llm.clip_observer.model == "qwen/qwen4-max"
+    assert settings.llm.clip_query_planner.model == "nvidia/nemotron-3.5-super-vl:free"
+    assert settings.llm.clip_verdict.model == "nvidia/nemotron-3.5-super-vl:free"
+    assert settings.llm.rule_expert.model == "qwen/qwen4-max"
+
+
+def test_llm_settings_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_CLIP_OBSERVER__MODEL", "env/model")
+
+    assert LLMSettings(_env_file=None).clip_observer.model == "env/model"
 
 
 def test_chat_model_service_requires_api_key() -> None:
-    settings = LLMSettings(_env_file=None, api_key=None, model="model")
+    settings = LLMSettings(_env_file=None, api_key=None)
 
     with pytest.raises(ValueError, match="LLM_API_KEY"):
         ChatModelService(settings)
 
 
-def test_chat_model_service_requires_model() -> None:
-    settings = LLMSettings(_env_file=None, api_key=SecretStr("key"), model=None)
-
-    with pytest.raises(ValueError, match="LLM_MODEL"):
-        ChatModelService(settings)
+def test_agent_model_settings_requires_model() -> None:
+    with pytest.raises(ValidationError, match="model must not be empty"):
+        AgentModelSettings(model="", temperature=0.2)
 
 
 def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
@@ -488,9 +464,13 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         llm=LLMSettings(
             _env_file=None,
             api_key=SecretStr("key"),
-            model="observer/model",
-            query_model="query/model",
-            verdict_model="verdict/model",
+            clip_observer=AgentModelSettings(model="observer/model", temperature=0.2),
+            clip_query_planner=AgentModelSettings(model="query/model", temperature=0.3),
+            clip_verdict=AgentModelSettings(
+                model="verdict/model",
+                temperature=0.2,
+                reasoning="medium",
+            ),
         ),
         retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path / "lancedb"),
         video=VideoSettings(_env_file=None),

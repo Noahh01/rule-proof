@@ -14,7 +14,7 @@ from rule_proof.settings import LLMSettings, RetrievalSettings, Settings
 def _settings(tmp_path: Path) -> Settings:
     return Settings(
         _env_file=None,
-        llm=LLMSettings(_env_file=None, api_key=SecretStr("key"), model="test/model"),
+        llm=LLMSettings(_env_file=None, api_key=SecretStr("key")),
         retrieval=RetrievalSettings(_env_file=None, db_path=tmp_path / "lancedb"),
     )
 

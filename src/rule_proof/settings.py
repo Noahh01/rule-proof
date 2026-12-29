@@ -1,56 +1,96 @@
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
 
-DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 MAX_WINDOW_SECONDS = 15.0
 ReasoningMode = Literal["default", "off", "low", "medium", "high"]
 
 
 class _EnvSettings(BaseSettings):
-    """Base settings that load `.env` files."""
+    """Base settings that load `.env`, environment, and `config.yaml` values."""
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    yaml_section: ClassVar[str]
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            YamlConfigSettingsSource(
+                settings_cls,
+                yaml_file=CONFIG_PATH,
+                yaml_config_section=cls.yaml_section,
+            ),
+            file_secret_settings,
+        )
+
+
+class AgentModelSettings(BaseModel):
+    """OpenRouter model and sampling settings for one agent.
+
+    Attributes:
+        model: Model slug to request.
+        temperature: Sampling temperature.
+        reasoning: OpenRouter reasoning mode; `default` sends no override.
+    """
+
+    model: str
+    temperature: float = Field(ge=0)
+    reasoning: ReasoningMode = "default"
+
+    @field_validator("model")
+    @classmethod
+    def _require_model(cls, value: str) -> str:
+        model = value.strip()
+        if not model:
+            raise ValueError("model must not be empty")
+        return model
 
 
 class LLMSettings(_EnvSettings):
-    """OpenAI-compatible LLM endpoint configuration.
+    """OpenRouter models and shared request configuration.
 
     Attributes:
-        api_key: API key for the LLM endpoint.
-        model: Default model slug used for chat completions.
-        base_url: Base URL of the OpenAI-compatible endpoint.
-        query_model: Optional model override for the clip query planner.
-        verdict_model: Optional model override for the clip verdict agent.
-        temperature: Default sampling temperature.
-        query_temperature: Sampling temperature for the clip query planner.
-        verdict_temperature: Sampling temperature for the clip verdict agent.
-        verdict_reasoning: OpenRouter reasoning mode for the clip verdict agent.
-        top_p: Nucleus sampling probability.
+        api_key: OpenRouter API key.
+        clip_observer: Model settings for the clip observer agent.
+        clip_query_planner: Model settings for the rule-query planner agent.
+        clip_verdict: Model settings for the clip verdict agent.
+        rule_expert: Model settings for the rule-expert chat agent.
         timeout_seconds: Timeout in seconds for each LLM request.
         retries: Number of Agno retries after retryable model provider errors.
         delay_between_retries: Base delay in seconds between retries.
         exponential_backoff: Whether retry delays double each attempt.
     """
 
-    model_config = SettingsConfigDict(env_prefix="LLM_")
+    model_config = SettingsConfigDict(env_prefix="LLM_", env_nested_delimiter="__")
+    yaml_section: ClassVar[str] = "llm"
 
     api_key: SecretStr | None = None
-    model: str | None = None
-    base_url: str = DEFAULT_LLM_BASE_URL
-    query_model: str | None = None
-    verdict_model: str | None = None
-    temperature: float = Field(default=0.2, ge=0)
-    query_temperature: float = Field(default=0.3, ge=0)
-    verdict_temperature: float = Field(default=0.2, ge=0)
-    verdict_reasoning: ReasoningMode = "medium"
-    top_p: float = Field(default=0.95, gt=0, le=1)
-    timeout_seconds: float = Field(default=120.0, gt=0)
-    retries: int = Field(default=2, ge=0)
-    delay_between_retries: float = Field(default=1.0, ge=0)
-    exponential_backoff: bool = True
+    clip_observer: AgentModelSettings
+    clip_query_planner: AgentModelSettings
+    clip_verdict: AgentModelSettings
+    rule_expert: AgentModelSettings
+    timeout_seconds: float = Field(gt=0)
+    retries: int = Field(ge=0)
+    delay_between_retries: float = Field(ge=0)
+    exponential_backoff: bool
 
     def require_api_key(self) -> str:
         """Return the configured API key.
@@ -64,20 +104,6 @@ class LLMSettings(_EnvSettings):
         if self.api_key is None or not self.api_key.get_secret_value():
             raise ValueError("Set LLM_API_KEY to use the LLM.")
         return self.api_key.get_secret_value()
-
-    def require_model(self) -> str:
-        """Return the configured default model slug.
-
-        Returns:
-            Model slug.
-
-        Raises:
-            ValueError: If the model is missing or empty.
-        """
-        model = (self.model or "").strip()
-        if not model:
-            raise ValueError("Set LLM_MODEL to use the LLM.")
-        return model
 
 
 class RetrievalSettings(_EnvSettings):
@@ -93,17 +119,18 @@ class RetrievalSettings(_EnvSettings):
     """
 
     model_config = SettingsConfigDict(env_prefix="RETRIEVAL_")
+    yaml_section: ClassVar[str] = "retrieval"
 
-    db_path: Path = Field(default=Path("data/lancedb"))
-    limit: int = Field(default=5, gt=0)
-    candidate_limit: int = Field(default=20, gt=0)
-    neighbor_hits: int = Field(default=2, ge=0)
-    embedding_model: str = "microsoft/harrier-oss-v1-0.6b"
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    db_path: Path
+    limit: int = Field(gt=0)
+    candidate_limit: int = Field(gt=0)
+    neighbor_hits: int = Field(ge=0)
+    embedding_model: str
+    reranker_model: str
 
 
 class VideoSettings(_EnvSettings):
-    """Video frame extraction configuration.
+    """Video preprocessing configuration (frame extraction and sampling).
 
     Attributes:
         max_window_seconds: Maximum selected clip window duration to process.
@@ -113,15 +140,12 @@ class VideoSettings(_EnvSettings):
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
+    yaml_section: ClassVar[str] = "video_preprocessing"
 
-    max_window_seconds: float = Field(
-        default=MAX_WINDOW_SECONDS,
-        gt=0,
-        le=MAX_WINDOW_SECONDS,
-    )
-    analysis_fps: float = Field(default=30.0, gt=0)
-    selection_fps: float = Field(default=10.0, gt=0)
-    observer_image_max_width: int = Field(default=768, gt=0)
+    max_window_seconds: float = Field(gt=0, le=MAX_WINDOW_SECONDS)
+    analysis_fps: float = Field(gt=0)
+    selection_fps: float = Field(gt=0)
+    observer_image_max_width: int = Field(gt=0)
 
 
 class IngestSettings(_EnvSettings):
@@ -134,10 +158,11 @@ class IngestSettings(_EnvSettings):
     """
 
     model_config = SettingsConfigDict(env_prefix="INGEST_")
+    yaml_section: ClassVar[str] = "ingest"
 
-    chunk_size: int = Field(default=512, gt=0)
-    pdf_path: Path = Field(default=Path("data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf"))
-    title: str = "2026 NFL Rulebook"
+    chunk_size: int = Field(gt=0)
+    pdf_path: Path
+    title: str
 
 
 class AgentOSSettings(_EnvSettings):
@@ -145,20 +170,19 @@ class AgentOSSettings(_EnvSettings):
 
     Attributes:
         timeout_seconds: Maximum seconds to wait for a workflow run.
-        host: Host interface for the local AgentOS server.
         port: Port for the local AgentOS server.
     """
 
     model_config = SettingsConfigDict(env_prefix="AGENTOS_")
+    yaml_section: ClassVar[str] = "agentos"
 
-    timeout_seconds: float = Field(default=180.0, gt=0)
-    host: str = "127.0.0.1"
-    port: int = Field(default=7777, gt=0, le=65535)
+    timeout_seconds: float = Field(gt=0)
+    port: int = Field(gt=0, le=65535)
 
     @property
     def base_url(self) -> str:
         """Return the base URL used to call the AgentOS API."""
-        return f"http://{self.host}:{self.port}"
+        return f"http://127.0.0.1:{self.port}"
 
 
 class Settings(BaseSettings):

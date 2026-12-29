@@ -39,7 +39,6 @@ def test_request_review_posts_clip_path_to_clip_review_workflow(
     monkeypatch.setattr(runtime.httpx, "post", fake_post)
     agentos = AgentOSSettings(
         _env_file=None,
-        host="localhost",
         port=7777,
         timeout_seconds=30.0,
     )
@@ -50,7 +49,7 @@ def test_request_review_posts_clip_path_to_clip_review_workflow(
         verdict=ClipVerdict(verdict="Penalty", reason="Rule [rules.pdf p. 12]."),
         frames=[ClipEvidenceFrame(timestamp=0.4, data_url="data:image/jpeg;base64,abc")],
     )
-    assert captured["url"] == "http://localhost:7777/workflows/clip-review/runs"
+    assert captured["url"] == "http://127.0.0.1:7777/workflows/clip-review/runs"
     assert captured["timeout"] == 30.0
     data = captured["data"]
     assert isinstance(data, dict)
@@ -156,10 +155,10 @@ def test_request_rule_expert_rejects_missing_answer(
         )
 
 
-def test_agentos_base_url_derives_from_host_and_port() -> None:
-    settings = AgentOSSettings(_env_file=None, host="localhost", port=8888)
+def test_agentos_base_url_uses_local_port() -> None:
+    settings = AgentOSSettings(_env_file=None, port=8888)
 
-    assert settings.base_url == "http://localhost:8888"
+    assert settings.base_url == "http://127.0.0.1:8888"
 
 
 def test_request_review_reports_agentos_http_error(
