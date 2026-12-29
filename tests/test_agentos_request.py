@@ -106,6 +106,56 @@ def test_request_review_sends_selected_clip_window(
     }
 
 
+def test_request_rule_expert_posts_message_and_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+    request = httpx.Request("POST", "http://127.0.0.1:7777/agents/rule-expert/runs")
+    response = httpx.Response(
+        200,
+        request=request,
+        json={"content": "A catch requires control [2026 NFL Rulebook p. 31]."},
+    )
+
+    def fake_post(url: str, *, data: dict[str, str], timeout: float) -> httpx.Response:
+        captured.update({"url": url, "data": data, "timeout": timeout})
+        return response
+
+    monkeypatch.setattr(runtime.httpx, "post", fake_post)
+
+    answer = runtime.request_rule_expert(
+        "What makes a catch complete?",
+        "session-123",
+        AgentOSSettings(_env_file=None),
+    )
+
+    assert answer == "A catch requires control [2026 NFL Rulebook p. 31]."
+    assert captured == {
+        "url": "http://127.0.0.1:7777/agents/rule-expert/runs",
+        "data": {
+            "message": "What makes a catch complete?",
+            "session_id": "session-123",
+            "stream": "false",
+        },
+        "timeout": 180.0,
+    }
+
+
+def test_request_rule_expert_rejects_missing_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = httpx.Request("POST", "http://127.0.0.1:7777/agents/rule-expert/runs")
+    response = httpx.Response(200, request=request, json={"content": None})
+    monkeypatch.setattr(runtime.httpx, "post", lambda *args, **kwargs: response)
+
+    with pytest.raises(runtime.AgentOSError, match="no rule expert answer"):
+        runtime.request_rule_expert(
+            "What is a catch?",
+            "session-123",
+            AgentOSSettings(_env_file=None),
+        )
+
+
 def test_agentos_base_url_derives_from_host_and_port() -> None:
     settings = AgentOSSettings(_env_file=None, host="localhost", port=8888)
 

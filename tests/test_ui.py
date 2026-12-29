@@ -374,6 +374,42 @@ def test_results_new_report_resets_review_state(tmp_path: Path) -> None:
     assert [button.label for button in at.button] == ["Review clip"]
 
 
+def test_app_switches_to_rule_expert_chat_and_new_chat_clears_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, object]] = []
+
+    def fake_request(question: str, session_id: str, agentos: object) -> str:
+        calls.append((question, session_id, agentos))
+        return "A catch requires control [2026 NFL Rulebook p. 31]."
+
+    monkeypatch.setattr(runtime, "request_rule_expert", fake_request)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+
+    at.segmented_control[0].set_value("Rule expert").run()
+
+    assert not at.exception
+    assert any("Ask the rulebook" in html.value for html in at.html)
+    assert len(at.chat_input) == 1
+    assert any(button.label == "New chat" for button in at.button)
+
+    session_id = at.session_state["rule_expert_session"]
+    at.chat_input[0].set_value("What makes a catch complete?").run()
+
+    assert not at.exception
+    assert calls[0][0] == "What makes a catch complete?"
+    assert calls[0][1] == session_id
+    assert len(at.session_state["rule_expert_messages"]) == 2
+    assert any("A catch requires control" in html.value for html in at.html)
+
+    new_chat = next(button for button in at.button if button.label == "New chat")
+    new_chat.click().run()
+
+    assert not at.exception
+    assert at.session_state["rule_expert_messages"] == []
+    assert at.session_state["rule_expert_session"] != session_id
+
+
 def test_preset_pills_cover_common_questions_without_free_text() -> None:
     assert "Is this a touchdown?" in PRESET_QUESTIONS
 

@@ -62,6 +62,15 @@ def new_review_id() -> str:
     return uuid4().hex[:12]
 
 
+def new_chat_session_id() -> str:
+    """Return a unique identifier for one rule-expert chat thread.
+
+    Returns:
+        Chat session identifier.
+    """
+    return uuid4().hex
+
+
 def _data_dir(retrieval: RetrievalSettings) -> Path:
     return retrieval.db_path.parent
 
@@ -258,3 +267,59 @@ def run_review(
         start_seconds=start_seconds,
         end_seconds=end_seconds,
     )
+
+
+def _agent_content(body: object) -> str | None:
+    if not isinstance(body, dict):
+        return None
+    content = body.get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    return None
+
+
+def request_rule_expert(
+    question: str,
+    session_id: str,
+    agentos: AgentOSSettings,
+) -> str:
+    """Ask the rule expert agent a rulebook question.
+
+    Args:
+        question: User's rulebook question.
+        session_id: Chat thread identifier for in-session memory.
+        agentos: AgentOS endpoint and timeout settings.
+
+    Returns:
+        Assistant response text.
+
+    Raises:
+        AgentOSError: If the request fails or AgentOS returns no answer.
+    """
+    url = f"{agentos.base_url}/agents/rule-expert/runs"
+    try:
+        response = httpx.post(
+            url,
+            data={
+                "message": question,
+                "session_id": session_id,
+                "stream": "false",
+            },
+            timeout=agentos.timeout_seconds,
+        )
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise AgentOSError(
+            f"AgentOS returned {exc.response.status_code}: {_error_detail(exc.response)}"
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise AgentOSError(f"Could not reach AgentOS at {agentos.base_url}: {exc}") from exc
+
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise AgentOSError("AgentOS returned an invalid JSON response.") from exc
+    content = _agent_content(body)
+    if content is None:
+        raise AgentOSError("AgentOS returned no rule expert answer.")
+    return content

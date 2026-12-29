@@ -126,10 +126,24 @@ def test_main_ingests_before_serving(
         assert ingest is settings.ingest
         return 0
 
-    def fake_create_app(config: Settings, *, service: object = None) -> object:
+    class FakeRetrieval:
+        def warm(self) -> None:
+            calls.append("warm-rule")
+
+    def fake_build_rule_agent(config: Settings) -> tuple[object, FakeRetrieval]:
         assert config is settings
-        assert service is not None
-        assert service.warmed is True
+        return "rule-agent", FakeRetrieval()
+
+    def fake_create_app(
+        config: Settings,
+        *,
+        clip_service: object = None,
+        rule_agent: object = None,
+    ) -> object:
+        assert config is settings
+        assert clip_service is not None
+        assert clip_service.warmed is True
+        assert rule_agent == "rule-agent"
         return "app"
 
     class FakeClipReviewService:
@@ -140,7 +154,7 @@ def test_main_ingests_before_serving(
             self.warmed = False
 
         def warm(self) -> None:
-            calls.append("warm")
+            calls.append("warm-clip")
             self.warmed = True
 
         @property
@@ -154,10 +168,11 @@ def test_main_ingests_before_serving(
     monkeypatch.setattr(main, "Settings", lambda: settings)
     monkeypatch.setattr(main, "ensure_rulebook_ingested", fake_ensure)
     monkeypatch.setattr(main, "ClipReviewService", FakeClipReviewService)
+    monkeypatch.setattr(main, "_build_rule_agent", fake_build_rule_agent)
     monkeypatch.setattr(main, "create_app", fake_create_app)
     monkeypatch.setattr(main.uvicorn, "run", fake_run)
 
     main.main()
 
-    assert calls == ["ingest", "warm", "serve"]
+    assert calls == ["ingest", "warm-clip", "warm-rule", "serve"]
     assert served == {"app": "app", "host": "0.0.0.0", "port": 8000}

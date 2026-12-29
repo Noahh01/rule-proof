@@ -489,6 +489,26 @@ def hero_html() -> str:
     )
 
 
+def rule_expert_hero_html() -> str:
+    """Return the rule-expert chat hero markup.
+
+    Returns:
+        Safe HTML fragment.
+    """
+    return (
+        '<section class="rp-hero rp-hero--expert">'
+        "<h1>Ask the rulebook.<br>Get the citation.</h1>"
+        '<p class="rp-hero__sub">Chat with a rule expert grounded in the ingested NFL '
+        "rulebook. Ask about a definition, penalty, or exception and get a direct answer "
+        "with supporting rulebook pages.</p>"
+        '<ul class="rp-hero__points">'
+        '<li class="rp-point rp-point--blue">Answers grounded in retrieved rulebook text</li>'
+        '<li class="rp-point rp-point--violet">Citations point to the supporting pages</li>'
+        '<li class="rp-point rp-point--brass">Memory stays with the current chat only</li>'
+        "</ul></section>"
+    )
+
+
 def step_header_html(number: str, title: str, description: str) -> str:
     """Render a numbered step header for the review flow.
 

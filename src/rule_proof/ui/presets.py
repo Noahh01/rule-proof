@@ -13,6 +13,14 @@ PRESET_QUESTIONS: tuple[str, ...] = (
 
 DEFAULT_QUESTION = PRESET_QUESTIONS[0]
 
+RULE_EXPERT_SUGGESTIONS: tuple[str, ...] = (
+    "What is a hip-drop tackle?",
+    "When is pass interference called?",
+    "What makes a catch complete?",
+    "What is roughing the passer?",
+    "How does a fumble recovery work?",
+)
+
 VIDEO_TYPES = ("mp4", "mov", "webm")
 VIDEO_EXTENSIONS = tuple(f".{extension}" for extension in VIDEO_TYPES)
 VIDEO_MIME_TYPES = {

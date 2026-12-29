@@ -13,6 +13,7 @@ from rule_proof.ui import components, runtime
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
     PRESET_QUESTIONS,
+    RULE_EXPERT_SUGGESTIONS,
     VIDEO_TYPES,
 )
 
@@ -26,6 +27,12 @@ SCROLL_TOP_KEY = "scroll_top_next"
 PENDING_KEY = "pending_review"
 RUNNING_KEY = "review_running"
 ERROR_KEY = "review_error"
+MODE_KEY = "mode"
+MODE_CLIP = "Clip review"
+MODE_RULE_EXPERT = "Rule expert"
+CHAT_MESSAGES_KEY = "rule_expert_messages"
+CHAT_SESSION_KEY = "rule_expert_session"
+CHAT_PENDING_KEY = "rule_expert_pending"
 
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
 
@@ -39,6 +46,7 @@ class _UploadedClip(Protocol):
 
 def _init_state() -> None:
     st.session_state.setdefault(QUESTION_KEY, DEFAULT_QUESTION)
+    st.session_state.setdefault(MODE_KEY, MODE_CLIP)
 
 
 def _start_new_report() -> None:
@@ -170,6 +178,130 @@ def _review_error(exc: Exception) -> tuple[str, str]:
     if isinstance(exc, RuntimeError):
         return "LLM error", str(exc)
     return "File error", str(exc)
+
+
+def _chat_error(exc: Exception) -> tuple[str, str]:
+    if isinstance(exc, runtime.AgentOSError):
+        if "Could not reach" in str(exc):
+            return (
+                "Rule expert offline",
+                "Could not reach the rule expert service. Make sure the backend is running "
+                "and try again.",
+            )
+        return (
+            "Rule expert failed",
+            "The rule expert could not answer that question. Try again in a moment.",
+        )
+    if isinstance(exc, OpenAIError):
+        return "LLM error", str(exc)
+    if isinstance(exc, (ValueError, RuntimeError)):
+        return "Rule expert error", str(exc)
+    return "Rule expert error", str(exc)
+
+
+def _start_new_chat() -> None:
+    st.session_state[CHAT_MESSAGES_KEY] = []
+    st.session_state[CHAT_SESSION_KEY] = runtime.new_chat_session_id()
+    st.session_state.pop(CHAT_PENDING_KEY, None)
+
+
+def _chat_session_id() -> str:
+    session_id = st.session_state.get(CHAT_SESSION_KEY)
+    if not isinstance(session_id, str) or not session_id:
+        session_id = runtime.new_chat_session_id()
+        st.session_state[CHAT_SESSION_KEY] = session_id
+    return session_id
+
+
+def _render_brand_and_mode(meta: str) -> None:
+    brand_col, mode_col = st.columns([4.5, 1.65], vertical_alignment="center")
+    with brand_col:
+        st.html(components.brand_html(meta=meta, version=__version__))
+    with mode_col, st.container(key="mode-switch"):
+        st.segmented_control(
+            "Mode",
+            options=(MODE_CLIP, MODE_RULE_EXPERT),
+            key=MODE_KEY,
+            label_visibility="collapsed",
+            width="stretch",
+        )
+
+
+def _render_chat_message(message: dict[str, str]) -> None:
+    role = message.get("role")
+    content = message.get("content", "")
+    if role not in ("user", "assistant") or not content:
+        return
+    with st.chat_message(role):
+        if role == "assistant":
+            st.html(components.reason_html(content))
+        else:
+            st.markdown(content)
+
+
+def _render_rule_expert_suggestions() -> None:
+    st.caption("Try asking")
+    with st.container(
+        horizontal=True,
+        wrap=True,
+        gap="small",
+        key="rule-expert-suggestions",
+    ):
+        for index, suggestion in enumerate(RULE_EXPERT_SUGGESTIONS):
+            if st.button(
+                suggestion,
+                key=f"rule-expert-suggestion-{index}",
+                size="small",
+            ):
+                st.session_state[CHAT_PENDING_KEY] = suggestion
+                st.rerun()
+
+
+def _render_rule_expert(agentos: AgentOSSettings) -> None:
+    session_id = _chat_session_id()
+    messages = st.session_state.setdefault(CHAT_MESSAGES_KEY, [])
+    if not isinstance(messages, list):
+        messages = []
+        st.session_state[CHAT_MESSAGES_KEY] = messages
+
+    st.html(components.rule_expert_hero_html())
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        st.button(
+            "New chat",
+            key="new-chat",
+            icon=":material/add:",
+            on_click=_start_new_chat,
+        )
+
+    pending = st.session_state.pop(CHAT_PENDING_KEY, None)
+    pending = pending.strip() or None if isinstance(pending, str) else None
+
+    if pending is not None:
+        messages.append({"role": "user", "content": pending})
+
+    for message in messages:
+        _render_chat_message(message)
+
+    if not messages and pending is None:
+        _render_rule_expert_suggestions()
+
+    if pending is not None:
+        with st.chat_message("assistant"):
+            try:
+                with st.spinner("Checking the rulebook..."):
+                    reply = runtime.request_rule_expert(pending, session_id, agentos)
+            except (runtime.AgentOSError, OpenAIError, ValueError, RuntimeError, OSError) as exc:
+                logger.exception("Rule expert request failed")
+                title, message = _chat_error(exc)
+                st.html(components.error_html(message, title=title))
+            else:
+                messages.append({"role": "assistant", "content": reply})
+                st.rerun()
+
+    prompt = st.chat_input("Ask an NFL rulebook question")
+    if prompt and prompt.strip():
+        st.session_state[CHAT_PENDING_KEY] = prompt.strip()
+        st.rerun()
 
 
 def _render_clip_step(
@@ -496,13 +628,18 @@ def main() -> None:
         elif isinstance(outcome, runtime.ReviewOutcome):
             _render_results(outcome, scroll_top=scroll_top)
         else:
-            st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
-            st.html(components.hero_html())
-            _render_form(
-                settings.retrieval,
-                settings.agentos,
-                settings.video.max_window_seconds,
-            )
+            mode = st.session_state.get(MODE_KEY, MODE_CLIP)
+            if mode == MODE_RULE_EXPERT:
+                _render_brand_and_mode("NFL rulebook rule expert")
+                _render_rule_expert(settings.agentos)
+            else:
+                _render_brand_and_mode("NFL rulebook clip review")
+                st.html(components.hero_html())
+                _render_form(
+                    settings.retrieval,
+                    settings.agentos,
+                    settings.video.max_window_seconds,
+                )
             if scroll_top:
                 st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
 
