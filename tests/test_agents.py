@@ -135,6 +135,13 @@ def test_clip_review_input_validates_clip_window(tmp_path: Path) -> None:
             start_seconds=5.0,
             end_seconds=5.0,
         )
+    with pytest.raises(ValidationError, match="must not exceed 15"):
+        ClipReviewInput(
+            question="Was it a catch?",
+            clip_path=clip,
+            start_seconds=0.0,
+            end_seconds=15.1,
+        )
 
 
 def test_clip_facts_rejects_empty_facts() -> None:
@@ -227,6 +234,7 @@ def test_chat_model_service_uses_settings_and_sampling() -> None:
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
     assert model.top_p == 0.95
+    assert model.timeout == 120.0
     assert model.retries == 2
     assert model.delay_between_retries == 1.0
     assert model.exponential_backoff is True
@@ -271,6 +279,7 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.verdict_temperature == 0.2
     assert settings.verdict_reasoning == "medium"
     assert settings.top_p == 0.95
+    assert settings.timeout_seconds == 120.0
     assert settings.retries == 2
     assert settings.delay_between_retries == 1.0
     assert settings.exponential_backoff is True
@@ -323,6 +332,13 @@ def test_chat_model_service_requires_api_key() -> None:
     settings = LLMSettings(_env_file=None, api_key=None, model="model")
 
     with pytest.raises(ValueError, match="LLM_API_KEY"):
+        ChatModelService(settings)
+
+
+def test_chat_model_service_requires_model() -> None:
+    settings = LLMSettings(_env_file=None, api_key=SecretStr("key"), model=None)
+
+    with pytest.raises(ValueError, match="LLM_MODEL"):
         ChatModelService(settings)
 
 

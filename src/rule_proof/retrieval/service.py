@@ -51,6 +51,12 @@ class RetrievalService:
             self._reranker = Reranker.load(self._settings.reranker_model)
         return self._reranker
 
+    def warm(self) -> None:
+        """Load the embedder, reranker, and database connection ahead of requests."""
+        self._get_embedder()
+        self._get_reranker()
+        self._connection()
+
     def search(self, question: str, *, limit: int) -> list[SearchHit]:
         """Run hybrid keyword and vector search for a question.
 

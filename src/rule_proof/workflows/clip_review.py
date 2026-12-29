@@ -24,7 +24,12 @@ from rule_proof.agents.models import (
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.llm import ChatModelService
 from rule_proof.services.video_processor import jpeg_data_url, select_major_frames
-from rule_proof.settings import LLMSettings, RetrievalSettings, VideoSettings
+from rule_proof.settings import (
+    MAX_WINDOW_SECONDS,
+    LLMSettings,
+    RetrievalSettings,
+    VideoSettings,
+)
 
 _THUMBNAIL_MAX_WIDTH = 480
 _FRAMES_SESSION_KEY = "clip_review_frames"
@@ -56,9 +61,14 @@ class ClipReviewInput(BaseModel):
 
     @model_validator(mode="after")
     def _validate_window(self) -> Self:
-        """Validate that the clip window has a positive duration."""
+        """Validate that the clip window has a valid duration within the cap."""
         if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
             raise ValueError("end_seconds must be greater than start_seconds")
+        if (
+            self.end_seconds is not None
+            and self.end_seconds - self.start_seconds > MAX_WINDOW_SECONDS
+        ):
+            raise ValueError(f"clip window must not exceed {MAX_WINDOW_SECONDS:g} seconds")
         return self
 
 
@@ -79,7 +89,7 @@ class ClipReviewService:
             video: Frame extraction settings.
         """
         models = ChatModelService(llm)
-        observer_model = llm.model or ""
+        observer_model = llm.require_model()
         query_model = llm.query_model or observer_model
         verdict_model = llm.verdict_model or observer_model
         self._video = video
@@ -101,6 +111,10 @@ class ClipReviewService:
     def workflow(self) -> Workflow:
         """Return the reusable AgentOS-compatible clip-review workflow."""
         return self._workflow
+
+    def warm(self) -> None:
+        """Load local retrieval models before serving requests."""
+        self._retrieval.warm()
 
     def _build_workflow(self) -> Workflow:
         """Build the workflow graph that powers both direct and AgentOS runs."""

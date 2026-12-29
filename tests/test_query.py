@@ -3,6 +3,7 @@ from pathlib import Path
 import lancedb
 import pytest
 
+from rule_proof.retrieval import query as query_module
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import (
     SearchHit,
@@ -60,6 +61,21 @@ def test_retrieval_service_reuses_connection(tmp_path: Path) -> None:
     assert service._connection() is service._connection()
 
 
+def test_retrieval_service_warm_preloads_dependencies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
+    calls: list[str] = []
+    monkeypatch.setattr(service, "_get_embedder", lambda: calls.append("embedder"))
+    monkeypatch.setattr(service, "_get_reranker", lambda: calls.append("reranker"))
+    monkeypatch.setattr(service, "_connection", lambda: calls.append("connection"))
+
+    service.warm()
+
+    assert calls == ["embedder", "reranker", "connection"]
+
+
 def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
     vector_a = [1.0] + [0.0] * (VECTOR_DIM - 1)
     vector_b = [0.0, 1.0] + [0.0] * (VECTOR_DIM - 2)
@@ -79,6 +95,21 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
     assert hits[0].source_path == "/tmp/doc.pdf"
     assert hits[0].page_start == 1
     assert hits[0].relevance_score >= hits[1].relevance_score
+
+
+def test_search_chunks_caches_document_metadata(tmp_path: Path) -> None:
+    vector = [1.0] + [0.0] * (VECTOR_DIM - 1)
+    write_documents(tmp_path, [_document()])
+    write_chunks(tmp_path, [_record(0, "hip-drop tackle rule", vector)])
+    db = lancedb.connect(tmp_path)
+    query_module._load_documents_table.cache_clear()
+
+    search_chunks(db, "hip-drop", vector, limit=1)
+    search_chunks(db, "hip-drop", vector, limit=1)
+
+    info = query_module._load_documents_table.cache_info()
+    assert info.misses == 1
+    assert info.hits == 1
 
 
 def test_search_chunks_requires_ingested_table(tmp_path: Path) -> None:

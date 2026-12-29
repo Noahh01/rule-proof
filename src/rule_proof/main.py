@@ -12,18 +12,23 @@ from rule_proof.workflows import ClipReviewService
 logger = logging.getLogger(__name__)
 
 
-def build_agent_os(settings: Settings | None = None) -> AgentOS:
+def build_agent_os(
+    settings: Settings | None = None,
+    *,
+    service: ClipReviewService | None = None,
+) -> AgentOS:
     """Build an AgentOS instance exposing only the clip-review workflow.
 
     Args:
         settings: Optional application settings; loaded from the environment
             when omitted.
+        service: Optional prebuilt clip-review service to expose.
 
     Returns:
         Configured AgentOS instance with the clip-review workflow registered.
     """
     resolved = settings or Settings()
-    service = ClipReviewService(
+    resolved_service = service or ClipReviewService(
         llm=resolved.llm,
         retrieval=resolved.retrieval,
         video=resolved.video,
@@ -33,22 +38,27 @@ def build_agent_os(settings: Settings | None = None) -> AgentOS:
         name="rule-proof",
         description="Rulebook-grounded NFL clip review with cited verdicts.",
         version=__version__,
-        workflows=[service.workflow],
+        workflows=[resolved_service.workflow],
         telemetry=False,
     )
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    service: ClipReviewService | None = None,
+) -> FastAPI:
     """Build the AgentOS FastAPI app that serves the clip-review workflow.
 
     Args:
         settings: Optional application settings; loaded from the environment
             when omitted.
+        service: Optional prebuilt clip-review service to expose.
 
     Returns:
         FastAPI application exposing the AgentOS workflow routes.
     """
-    return build_agent_os(settings).get_app()
+    return build_agent_os(settings, service=service).get_app()
 
 
 def main() -> None:
@@ -61,8 +71,14 @@ def main() -> None:
             ingested,
             settings.retrieval.db_path,
         )
+    service = ClipReviewService(
+        llm=settings.llm,
+        retrieval=settings.retrieval,
+        video=settings.video,
+    )
+    service.warm()
     uvicorn.run(
-        create_app(settings),
+        create_app(settings, service=service),
         host=settings.agentos.host,
         port=settings.agentos.port,
     )

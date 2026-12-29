@@ -312,6 +312,11 @@ def test_app_enforces_max_action_window(
     assert review_button.disabled
     assert any("Action window too long" in html.value for html in at.html)
 
+    at.slider[0].set_value((15.0, 15.0)).run()
+
+    review_button = next(button for button in at.button if button.label == "Review clip")
+    assert not review_button.disabled
+
 
 def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()

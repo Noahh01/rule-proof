@@ -175,7 +175,7 @@
 
 .st-key-workbench {
   position: relative;
-  padding-top: 0.75rem;
+  padding-top: 1.1rem;
   padding-left: 2.85rem;
 }
 
@@ -202,9 +202,9 @@
 .rp-step {
   display: flex;
   align-items: flex-start;
-  gap: 1rem;
+  gap: 1.1rem;
   margin-left: -2.85rem;
-  padding: 1.45rem 0 1.05rem;
+  padding: 2.15rem 0 1.75rem;
 }
 
 .rp-step__num {
@@ -235,15 +235,15 @@
 
 .rp-step__desc {
   max-width: 780px;
-  margin: 0.3rem 0 0;
+  margin: 0.35rem 0 0;
   color: var(--rp-muted);
   font-size: 1rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .rp-divider {
   height: 1px;
-  margin: 1.5rem 0 1rem;
+  margin: 2rem 0 1.5rem;
   border: 0;
   background: linear-gradient(
     90deg,
@@ -254,8 +254,8 @@
 }
 
 .st-key-clip-upload {
-  margin-top: 0.5rem;
-  padding: 0.45rem;
+  margin-top: 0.8rem;
+  padding: 0.6rem;
   border: 1px dashed rgba(111, 182, 255, 0.42);
   border-radius: 0.8rem;
   background: linear-gradient(
@@ -295,18 +295,18 @@
 }
 
 .st-key-review_question {
-  margin-top: 0.7rem;
-  margin-bottom: 0.45rem;
+  margin-top: 1.05rem;
+  margin-bottom: 0.65rem;
 }
 
 .st-key-review_question label {
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.5rem;
   font-size: 0.96rem;
 }
 
 .st-key-review_question button[data-variant="pills"] {
-  margin: 0.32rem 0.2rem;
-  padding: 0.5rem 0.85rem;
+  margin: 0.4rem 0.25rem;
+  padding: 0.55rem 0.9rem;
   border-color: #273b58;
   background: var(--rp-surface);
   color: #c6d5e8;
@@ -1284,10 +1284,11 @@
   .rp-step {
     gap: 0.7rem;
     margin-left: -2.4rem;
+    padding: 1.6rem 0 1.25rem;
   }
 
   .rp-divider {
-    margin: 1.15rem 0 0.75rem;
+    margin: 1.4rem 0 1rem;
   }
 
   .rp-step__num {

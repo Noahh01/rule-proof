@@ -128,6 +128,33 @@ def test_select_major_frames_rejects_window_longer_than_cap(tmp_path: Path) -> N
         select_major_frames(source, settings, end_seconds=15.1)
 
 
+def test_select_major_frames_caches_by_clip_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"video")
+    frame = np.zeros((4, 8, 3), dtype=np.uint8)
+    calls: list[tuple[float, float | None]] = []
+
+    def fake_iter(source: Path, **kwargs: object) -> object:
+        start = float(kwargs["start_seconds"])  # type: ignore[arg-type]
+        end = kwargs["end_seconds"]
+        calls.append((start, end if end is None else float(end)))  # type: ignore[arg-type]
+        return iter([(0, start, frame)])
+
+    monkeypatch.setattr(video_processor, "iter_video_frames", fake_iter)
+    settings = VideoSettings(_env_file=None, max_window_seconds=15.0)
+
+    first = select_major_frames(source, settings, start_seconds=1.0, end_seconds=3.0)
+    second = select_major_frames(source, settings, start_seconds=1.0, end_seconds=3.0)
+    third = select_major_frames(source, settings, start_seconds=2.0, end_seconds=4.0)
+
+    assert calls == [(1.0, 3.0), (2.0, 4.0)]
+    assert first == second
+    assert first != third
+
+
 def test_probe_video_duration_reads_metadata(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

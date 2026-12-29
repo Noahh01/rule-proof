@@ -1,6 +1,7 @@
 import base64
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -179,6 +180,39 @@ def jpeg_data_url(jpeg: bytes, *, max_width: int | None = None) -> str:
     return f"data:image/jpeg;base64,{encoded}"
 
 
+@lru_cache(maxsize=4)
+def _select_major_frames_cached(
+    source: str,
+    mtime_ns: int,
+    size: int,
+    analysis_fps: float,
+    selection_fps: float,
+    observer_image_max_width: int,
+    max_window_seconds: float,
+    start_seconds: float,
+    end_seconds: float | None,
+) -> tuple[SelectedFrame, ...]:
+    """Select frames for a clip window and cache the encoded result."""
+    step = 1.0 / selection_fps
+    selected: list[SelectedFrame] = []
+    last_time: float | None = None
+    for index, timestamp, image in iter_video_frames(
+        Path(source),
+        target_fps=analysis_fps,
+        max_window_seconds=max_window_seconds,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    ):
+        if last_time is not None and timestamp - last_time < step - 1e-9:
+            continue
+        jpeg = encode_jpeg(image, max_width=observer_image_max_width)
+        selected.append(SelectedFrame(index=index, timestamp=timestamp, jpeg=jpeg))
+        last_time = timestamp
+    if not selected:
+        raise ValueError("No frames selected in the requested clip window")
+    return tuple(selected)
+
+
 def select_major_frames(
     source: Path,
     settings: VideoSettings,
@@ -209,21 +243,16 @@ def select_major_frames(
         raise ValueError("end_seconds must be greater than start_seconds")
     if end_seconds is not None and end_seconds - start_seconds > settings.max_window_seconds + 1e-9:
         raise ValueError(f"Window must not exceed {settings.max_window_seconds:g} seconds")
-    step = 1.0 / settings.selection_fps
-    selected: list[SelectedFrame] = []
-    last_time: float | None = None
-    for index, timestamp, image in iter_video_frames(
-        source,
-        target_fps=settings.analysis_fps,
-        max_window_seconds=settings.max_window_seconds,
-        start_seconds=start_seconds,
-        end_seconds=end_seconds,
-    ):
-        if last_time is not None and timestamp - last_time < step - 1e-9:
-            continue
-        jpeg = encode_jpeg(image, max_width=settings.observer_image_max_width)
-        selected.append(SelectedFrame(index=index, timestamp=timestamp, jpeg=jpeg))
-        last_time = timestamp
-    if not selected:
-        raise ValueError("No frames selected in the requested clip window")
-    return selected
+    stat = source.stat()
+    frames = _select_major_frames_cached(
+        str(source.resolve()),
+        stat.st_mtime_ns,
+        stat.st_size,
+        settings.analysis_fps,
+        settings.selection_fps,
+        settings.observer_image_max_width,
+        settings.max_window_seconds,
+        start_seconds,
+        end_seconds,
+    )
+    return list(frames)

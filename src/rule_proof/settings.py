@@ -5,6 +5,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+MAX_WINDOW_SECONDS = 15.0
 ReasoningMode = Literal["default", "off", "low", "medium", "high"]
 
 
@@ -28,6 +29,7 @@ class LLMSettings(_EnvSettings):
         verdict_temperature: Sampling temperature for the clip verdict agent.
         verdict_reasoning: OpenRouter reasoning mode for the clip verdict agent.
         top_p: Nucleus sampling probability.
+        timeout_seconds: Timeout in seconds for each LLM request.
         retries: Number of Agno retries after retryable model provider errors.
         delay_between_retries: Base delay in seconds between retries.
         exponential_backoff: Whether retry delays double each attempt.
@@ -45,6 +47,7 @@ class LLMSettings(_EnvSettings):
     verdict_temperature: float = Field(default=0.2, ge=0)
     verdict_reasoning: ReasoningMode = "medium"
     top_p: float = Field(default=0.95, gt=0, le=1)
+    timeout_seconds: float = Field(default=120.0, gt=0)
     retries: int = Field(default=2, ge=0)
     delay_between_retries: float = Field(default=1.0, ge=0)
     exponential_backoff: bool = True
@@ -61,6 +64,20 @@ class LLMSettings(_EnvSettings):
         if self.api_key is None or not self.api_key.get_secret_value():
             raise ValueError("Set LLM_API_KEY to use the LLM.")
         return self.api_key.get_secret_value()
+
+    def require_model(self) -> str:
+        """Return the configured default model slug.
+
+        Returns:
+            Model slug.
+
+        Raises:
+            ValueError: If the model is missing or empty.
+        """
+        model = (self.model or "").strip()
+        if not model:
+            raise ValueError("Set LLM_MODEL to use the LLM.")
+        return model
 
 
 class RetrievalSettings(_EnvSettings):
@@ -97,7 +114,11 @@ class VideoSettings(_EnvSettings):
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
 
-    max_window_seconds: float = Field(default=15.0, gt=0)
+    max_window_seconds: float = Field(
+        default=MAX_WINDOW_SECONDS,
+        gt=0,
+        le=MAX_WINDOW_SECONDS,
+    )
     analysis_fps: float = Field(default=30.0, gt=0)
     selection_fps: float = Field(default=10.0, gt=0)
     observer_image_max_width: int = Field(default=768, gt=0)

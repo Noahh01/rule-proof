@@ -86,20 +86,36 @@ def _clip_duration(
     return duration
 
 
+def _clamp_window(start: float, end: float, duration: float) -> tuple[float, float]:
+    span = min(0.1, duration)
+    clamped_start = min(max(start, 0.0), max(0.0, duration - span))
+    clamped_end = min(max(end, clamped_start + span), duration)
+    return clamped_start, clamped_end
+
+
+def _video_window(
+    start_seconds: float,
+    end_seconds: float | None,
+) -> tuple[int, int | None]:
+    start = int(start_seconds)
+    if end_seconds is None:
+        return start, None
+    end = int(end_seconds)
+    return start, end if end > start else start + 1
+
+
 def _init_window_state(
     clip_key: str,
     duration: float,
     max_window_seconds: float,
 ) -> tuple[float, float]:
     key = _clip_window_key(clip_key)
-    if key not in st.session_state:
-        st.session_state[key] = (0.0, min(duration, max_window_seconds))
     raw = st.session_state.get(key)
-    if isinstance(raw, tuple) and len(raw) == 2:
-        return float(raw[0]), float(raw[1])
-    default = (0.0, min(duration, max_window_seconds))
-    st.session_state[key] = default
-    return default
+    if not (isinstance(raw, tuple) and len(raw) == 2):
+        raw = (0.0, min(duration, max_window_seconds))
+    start, end = _clamp_window(float(raw[0]), float(raw[1]), duration)
+    st.session_state[key] = (start, end)
+    return start, end
 
 
 def _render_action_window(
@@ -108,7 +124,7 @@ def _render_action_window(
     max_window_seconds: float,
 ) -> tuple[float, float | None, bool]:
     key = _clip_window_key(clip_key)
-    start, end = st.slider(
+    slider_start, slider_end = st.slider(
         "Action window",
         min_value=0.0,
         max_value=duration,
@@ -119,16 +135,7 @@ def _render_action_window(
             f"Only frames inside this window are sent to the review. Max {max_window_seconds:g}s."
         ),
     )
-    start = float(start)
-    end = float(end)
-    if end <= start:
-        st.html(
-            components.error_html(
-                "Select a start and end time for the action window.",
-                title="Action window is empty",
-            )
-        )
-        return start, end, False
+    start, end = _clamp_window(float(slider_start), float(slider_end), duration)
     if end - start > max_window_seconds + 1e-6:
         st.html(
             components.error_html(
@@ -185,12 +192,13 @@ def _render_clip_step(
             if duration is not None
             else (0.0, None)
         )
+        video_start, video_end = _video_window(preview_start, preview_end)
         with st.container(key="clip-preview"):
             st.video(
                 str(current_clip),
                 format=runtime.video_mime_type(current_clip),
-                start_time=preview_start,
-                end_time=preview_end,
+                start_time=video_start,
+                end_time=video_end,
                 alt=f"Preview of {current_clip.name}",
             )
             st.html(
@@ -229,12 +237,13 @@ def _render_clip_step(
             if duration is not None
             else (0.0, None)
         )
+        video_start, video_end = _video_window(preview_start, preview_end)
         with st.container(key="clip-preview"):
             st.video(
                 data,
                 format=uploaded.type or "video/mp4",
-                start_time=preview_start,
-                end_time=preview_end,
+                start_time=video_start,
+                end_time=video_end,
                 alt=f"Preview of {uploaded.name}",
             )
             st.html(
@@ -426,12 +435,16 @@ def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False)
         expanded=False,
         key="evidence-expander",
     ):
+        video_start, video_end = _video_window(
+            outcome.start_seconds,
+            outcome.end_seconds,
+        )
         with st.container(key="clip-preview"):
             st.video(
                 str(outcome.clip_path),
                 format=runtime.video_mime_type(outcome.clip_path),
-                start_time=outcome.start_seconds,
-                end_time=outcome.end_seconds,
+                start_time=video_start,
+                end_time=video_end,
                 alt=f"Clip being reviewed: {outcome.clip_path.name}",
             )
             st.html(

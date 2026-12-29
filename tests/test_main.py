@@ -126,9 +126,26 @@ def test_main_ingests_before_serving(
         assert ingest is settings.ingest
         return 0
 
-    def fake_create_app(config: Settings) -> object:
+    def fake_create_app(config: Settings, *, service: object = None) -> object:
         assert config is settings
+        assert service is not None
+        assert service.warmed is True
         return "app"
+
+    class FakeClipReviewService:
+        def __init__(self, *, llm: object, retrieval: object, video: object) -> None:
+            assert llm is settings.llm
+            assert retrieval is settings.retrieval
+            assert video is settings.video
+            self.warmed = False
+
+        def warm(self) -> None:
+            calls.append("warm")
+            self.warmed = True
+
+        @property
+        def workflow(self) -> object:
+            return "workflow"
 
     def fake_run(app: object, *, host: str, port: int) -> None:
         calls.append("serve")
@@ -136,10 +153,11 @@ def test_main_ingests_before_serving(
 
     monkeypatch.setattr(main, "Settings", lambda: settings)
     monkeypatch.setattr(main, "ensure_rulebook_ingested", fake_ensure)
+    monkeypatch.setattr(main, "ClipReviewService", FakeClipReviewService)
     monkeypatch.setattr(main, "create_app", fake_create_app)
     monkeypatch.setattr(main.uvicorn, "run", fake_run)
 
     main.main()
 
-    assert calls == ["ingest", "serve"]
+    assert calls == ["ingest", "warm", "serve"]
     assert served == {"app": "app", "host": "0.0.0.0", "port": 8000}
