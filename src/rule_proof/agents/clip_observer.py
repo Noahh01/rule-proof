@@ -3,7 +3,7 @@ from agno.models.message import Message
 from agno.models.openai import OpenAIChat
 
 from rule_proof.agents.models import ClipFacts
-from rule_proof.services.video_processor import SelectedFrame, image_data_url
+from rule_proof.services.video_processor import SelectedFrame, jpeg_data_url
 
 CLIP_OBSERVER_ROLE = "NFL replay assistant"
 CLIP_OBSERVER_DESCRIPTION = (
@@ -62,16 +62,11 @@ CLIP_OBSERVER_INSTRUCTIONS = (
 CLIP_OBSERVER_QUESTION = "Describe the NFL play and its environment in chronological detail."
 
 
-def build_clip_observer_message(
-    frames: list[SelectedFrame],
-    *,
-    max_width: int | None = None,
-) -> Message:
+def build_clip_observer_message(frames: list[SelectedFrame]) -> Message:
     """Build a user message with timestamped frame images.
 
     Args:
         frames: Selected frames in chronological order.
-        max_width: Optional maximum image width in pixels for observer frames.
 
     Returns:
         Agno user message containing timestamp labels and image parts.
@@ -87,7 +82,7 @@ def build_clip_observer_message(
         content.append(
             {
                 "type": "image_url",
-                "image_url": {"url": image_data_url(frame.path, max_width=max_width)},
+                "image_url": {"url": jpeg_data_url(frame.jpeg)},
             }
         )
     content.append({"type": "text", "text": CLIP_OBSERVER_QUESTION})

@@ -59,20 +59,15 @@ def _hit(
     )
 
 
-def _write_jpeg(path: Path, value: int = 0) -> None:
+def _jpeg(value: int = 0) -> bytes:
     ok, encoded = cv2.imencode(".jpg", np.full((4, 4, 3), value, dtype=np.uint8))
     assert ok
-    path.write_bytes(encoded.tobytes())
+    return encoded.tobytes()
 
 
-def test_build_observer_message_includes_timestamped_frames(tmp_path: Path) -> None:
-    first = tmp_path / "frame_000001.jpg"
-    second = tmp_path / "frame_000002.jpg"
-    _write_jpeg(first, 1)
-    _write_jpeg(second, 2)
-
+def test_build_observer_message_includes_timestamped_frames() -> None:
     message = build_clip_observer_message(
-        [SelectedFrame(0, 0.0, first), SelectedFrame(1, 0.2, second)]
+        [SelectedFrame(0, 0.0, _jpeg(1)), SelectedFrame(1, 0.2, _jpeg(2))]
     )
 
     assert isinstance(message, Message)
@@ -210,6 +205,26 @@ def test_chat_model_service_uses_settings_and_sampling() -> None:
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
     assert model.top_p == 0.95
+    assert model.retries == 2
+    assert model.delay_between_retries == 1.0
+    assert model.exponential_backoff is True
+
+
+def test_chat_model_service_applies_retry_settings() -> None:
+    settings = LLMSettings(
+        _env_file=None,
+        api_key=SecretStr("key"),
+        model="test/model",
+        retries=4,
+        delay_between_retries=0.5,
+        exponential_backoff=False,
+    )
+
+    model = ChatModelService(settings).build("test/model")
+
+    assert model.retries == 4
+    assert model.delay_between_retries == 0.5
+    assert model.exponential_backoff is False
 
 
 def test_chat_model_service_applies_temperature_override() -> None:
@@ -232,7 +247,24 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.temperature == 0.2
     assert settings.query_temperature == 0.3
     assert settings.verdict_temperature == 0.2
+    assert settings.verdict_reasoning == "medium"
     assert settings.top_p == 0.95
+    assert settings.retries == 2
+    assert settings.delay_between_retries == 1.0
+    assert settings.exponential_backoff is True
+
+
+def test_chat_model_service_configures_verdict_reasoning() -> None:
+    settings = LLMSettings(
+        _env_file=None,
+        api_key=SecretStr("key"),
+        model="test/model",
+        verdict_reasoning="low",
+    )
+
+    model = ChatModelService(settings).build("test/model", reasoning=settings.verdict_reasoning)
+
+    assert model.extra_body == {"reasoning": {"effort": "low"}}
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
@@ -328,8 +360,7 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
 ) -> None:
     clip_path = tmp_path / "clip.mp4"
     clip_path.write_bytes(b"video")
-    frame = tmp_path / "frame_000001.jpg"
-    _write_jpeg(frame)
+    frame = _jpeg()
     settings = Settings(
         llm=LLMSettings(
             _env_file=None,
@@ -348,7 +379,6 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
 
     def fake_select(
         source: Path,
-        output_dir: Path,
         video_settings: VideoSettings,
     ) -> list[SelectedFrame]:
         assert video_settings == settings.video

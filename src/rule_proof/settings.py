@@ -1,9 +1,11 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_LLM_BASE_URL = "https://openrouter.ai/api/v1"
+ReasoningMode = Literal["default", "off", "low", "medium", "high"]
 
 
 class _EnvSettings(BaseSettings):
@@ -24,7 +26,11 @@ class LLMSettings(_EnvSettings):
         temperature: Default sampling temperature.
         query_temperature: Sampling temperature for the clip query planner.
         verdict_temperature: Sampling temperature for the clip verdict agent.
+        verdict_reasoning: OpenRouter reasoning mode for the clip verdict agent.
         top_p: Nucleus sampling probability.
+        retries: Number of Agno retries after retryable model provider errors.
+        delay_between_retries: Base delay in seconds between retries.
+        exponential_backoff: Whether retry delays double each attempt.
     """
 
     model_config = SettingsConfigDict(env_prefix="LLM_")
@@ -37,7 +43,11 @@ class LLMSettings(_EnvSettings):
     temperature: float = Field(default=0.2, ge=0)
     query_temperature: float = Field(default=0.3, ge=0)
     verdict_temperature: float = Field(default=0.2, ge=0)
+    verdict_reasoning: ReasoningMode = "medium"
     top_p: float = Field(default=0.95, gt=0, le=1)
+    retries: int = Field(default=2, ge=0)
+    delay_between_retries: float = Field(default=1.0, ge=0)
+    exponential_backoff: bool = True
 
     def require_api_key(self) -> str:
         """Return the configured API key.

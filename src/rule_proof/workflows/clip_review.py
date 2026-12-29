@@ -1,6 +1,5 @@
 from pathlib import Path
 from typing import cast
-from uuid import uuid4
 
 from agno.run import RunContext
 from agno.workflow import Step, StepInput, StepOutput, Workflow
@@ -24,7 +23,7 @@ from rule_proof.agents.models import (
 )
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.llm import ChatModelService
-from rule_proof.services.video_processor import image_data_url, select_major_frames
+from rule_proof.services.video_processor import jpeg_data_url, select_major_frames
 from rule_proof.settings import LLMSettings, RetrievalSettings, VideoSettings
 
 _THUMBNAIL_MAX_WIDTH = 480
@@ -72,14 +71,17 @@ class ClipReviewService:
         observer_model = llm.model or ""
         query_model = llm.query_model or observer_model
         verdict_model = llm.verdict_model or observer_model
-        self._retrieval_settings = retrieval
         self._video = video
         self._observer = build_clip_observer_agent(models.build(observer_model))
         self._query_planner = build_clip_query_planner_agent(
             models.build(query_model, temperature=llm.query_temperature)
         )
         self._verdict = build_clip_verdict_agent(
-            models.build(verdict_model, temperature=llm.verdict_temperature)
+            models.build(
+                verdict_model,
+                temperature=llm.verdict_temperature,
+                reasoning=llm.verdict_reasoning,
+            )
         )
         self._retrieval = RetrievalService(retrieval)
         self._workflow = self._build_workflow()
@@ -98,28 +100,17 @@ class ClipReviewService:
         ) -> StepOutput:
             """Select frames from the clip and format the observer message."""
             review = self._clip_input(step_input)
-            frames_dir = self._retrieval_settings.db_path.parent / "frames" / uuid4().hex
-            frames = select_major_frames(
-                review.clip_path,
-                frames_dir,
-                self._video,
-            )
+            frames = select_major_frames(review.clip_path, self._video)
             if run_context.session_state is None:
                 run_context.session_state = {}
             run_context.session_state[_FRAMES_SESSION_KEY] = [
                 {
-                    "index": frame.index,
                     "timestamp": frame.timestamp,
-                    "path": str(frame.path),
+                    "data_url": jpeg_data_url(frame.jpeg, max_width=_THUMBNAIL_MAX_WIDTH),
                 }
                 for frame in frames
             ]
-            return StepOutput(
-                content=build_clip_observer_message(
-                    frames,
-                    max_width=self._video.observer_image_max_width,
-                )
-            )
+            return StepOutput(content=build_clip_observer_message(frames))
 
         def prepare_plan_input(step_input: StepInput) -> StepOutput:
             """Format observed facts and the user question for the query planner."""
@@ -150,10 +141,7 @@ class ClipReviewService:
             frames = [
                 ClipEvidenceFrame(
                     timestamp=float(frame["timestamp"]),
-                    data_url=image_data_url(
-                        Path(str(frame["path"])),
-                        max_width=_THUMBNAIL_MAX_WIDTH,
-                    ),
+                    data_url=str(frame["data_url"]),
                 )
                 for frame in stored
             ]

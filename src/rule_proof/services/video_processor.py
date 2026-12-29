@@ -8,13 +8,6 @@ import numpy as np
 
 from rule_proof.settings import VideoSettings
 
-_IMAGE_MIME_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp",
-}
-
 
 class VideoProcessingError(RuntimeError):
     """Raised when a video cannot be processed."""
@@ -27,12 +20,12 @@ class SelectedFrame:
     Attributes:
         index: Original video frame index.
         timestamp: Time in seconds from clip start.
-        path: Saved image path.
+        jpeg: Encoded JPEG image bytes.
     """
 
     index: int
     timestamp: float
-    path: Path
+    jpeg: bytes
 
 
 def iter_video_frames(
@@ -77,29 +70,91 @@ def iter_video_frames(
         capture.release()
 
 
+def _resize_to_max_width(image: np.ndarray, max_width: int | None) -> np.ndarray:
+    """Downscale an image proportionally when wider than max_width."""
+    if max_width is None:
+        return image
+    height, width = image.shape[:2]
+    if width <= max_width:
+        return image
+    scale = max_width / width
+    return cv2.resize(
+        image,
+        (max_width, max(1, round(height * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
+def encode_jpeg(
+    image: np.ndarray,
+    *,
+    max_width: int | None = None,
+    quality: int = 85,
+) -> bytes:
+    """Encode an image as JPEG bytes, optionally downscaling to max_width.
+
+    Args:
+        image: OpenCV image array.
+        max_width: Optional maximum width in pixels.
+        quality: JPEG quality factor from 0 to 100.
+
+    Returns:
+        Encoded JPEG bytes.
+
+    Raises:
+        ValueError: If OpenCV cannot encode the image.
+    """
+    resized = _resize_to_max_width(image, max_width)
+    ok, buffer = cv2.imencode(".jpg", resized, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise ValueError("Could not encode image as JPEG")
+    return buffer.tobytes()
+
+
+def jpeg_data_url(jpeg: bytes, *, max_width: int | None = None) -> str:
+    """Encode JPEG bytes as a base64 data URL, optionally downscaling to max_width.
+
+    Args:
+        jpeg: JPEG image bytes.
+        max_width: Optional maximum width in pixels; wider images are downscaled
+            and re-encoded as JPEG.
+
+    Returns:
+        Data URL containing the base64-encoded JPEG.
+
+    Raises:
+        ValueError: If JPEG bytes cannot be decoded for downscaling.
+    """
+    if max_width is not None:
+        image = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("Could not decode JPEG bytes")
+        if image.shape[1] > max_width:
+            jpeg = encode_jpeg(image, max_width=max_width)
+    encoded = base64.b64encode(jpeg).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
 def select_major_frames(
     source: Path,
-    output_dir: Path,
     settings: VideoSettings,
 ) -> list[SelectedFrame]:
-    """Select and save frames evenly across the full clip.
+    """Select and encode frames evenly across the full clip.
 
     Args:
         source: Input video clip.
-        output_dir: Directory for selected full-resolution JPEG frames.
         settings: Video preprocessing settings.
 
     Returns:
-        Saved frames with timestamps in chronological order.
+        Selected frames with encoded JPEG bytes in chronological order.
 
     Raises:
         FileNotFoundError: If the source clip does not exist.
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
-    output_dir.mkdir(parents=True, exist_ok=True)
     step = 1.0 / settings.selection_fps
-    saved: list[SelectedFrame] = []
+    selected: list[SelectedFrame] = []
     last_time: float | None = None
     for index, timestamp, image in iter_video_frames(
         source,
@@ -108,49 +163,7 @@ def select_major_frames(
     ):
         if last_time is not None and timestamp - last_time < step - 1e-9:
             continue
-        path = output_dir / f"frame_{index:06d}_{timestamp:05.2f}s.jpg"
-        cv2.imwrite(str(path), image)
-        saved.append(SelectedFrame(index=index, timestamp=timestamp, path=path))
+        jpeg = encode_jpeg(image, max_width=settings.observer_image_max_width)
+        selected.append(SelectedFrame(index=index, timestamp=timestamp, jpeg=jpeg))
         last_time = timestamp
-    return saved
-
-
-def image_data_url(path: Path, *, max_width: int | None = None) -> str:
-    """Encode a local image as a base64 data URL for chat completions.
-
-    Args:
-        path: Local image path.
-        max_width: Optional maximum width in pixels; larger images are downscaled
-            to JPEG before encoding to reduce request payload size.
-
-    Returns:
-        Data URL containing the base64-encoded image.
-
-    Raises:
-        FileNotFoundError: If the image does not exist.
-        ValueError: If the image format is unsupported.
-    """
-    if not path.is_file():
-        raise FileNotFoundError(f"Image not found: {path}")
-    mime_type = _IMAGE_MIME_TYPES.get(path.suffix.lower())
-    if mime_type is None:
-        raise ValueError(f"Unsupported image format: {path.suffix or 'no extension'}")
-    if max_width is not None:
-        image = cv2.imread(str(path))
-        if image is None:
-            raise ValueError(f"Could not read image: {path}")
-        height, width = image.shape[:2]
-        if width > max_width:
-            scale = max_width / width
-            image = cv2.resize(
-                image,
-                (max_width, max(1, round(height * scale))),
-                interpolation=cv2.INTER_AREA,
-            )
-        ok, buffer = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        if not ok:
-            raise ValueError(f"Could not encode image: {path}")
-        encoded = base64.b64encode(buffer.tobytes()).decode("ascii")
-        return f"data:image/jpeg;base64,{encoded}"
-    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
-    return f"data:{mime_type};base64,{encoded}"
+    return selected
