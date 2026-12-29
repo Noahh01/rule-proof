@@ -12,6 +12,24 @@ retrieval evaluation libraries.
 - Python 3.14
 - [uv](https://docs.astral.sh/uv/)
 - An OpenAI-compatible LLM endpoint and API key for clip review
+- The official NFL Rulebook PDF (see below)
+
+## Get the rulebook
+
+The rulebook PDF is not included in this repository. Download the official 2026
+NFL Rulebook from the NFL Football Operations site:
+
+<https://operations.nfl.com/the-rules/nfl-rulebook/>
+
+Save the PDF to the default path:
+
+```text
+data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
+```
+
+or set `INGEST_PDF_PATH` to wherever you saved it. The file is gitignored; do
+not commit it. Ingestion strips front/back matter and keeps the rule pages
+automatically.
 
 ## Setup
 
@@ -41,6 +59,7 @@ Optional overrides:
 LLM_QUERY_MODEL=...
 LLM_VERDICT_MODEL=...
 LLM_TIMEOUT_SECONDS=120
+INGEST_PDF_PATH=data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf
 RETRIEVAL_DB_PATH=data/lancedb
 VIDEO_MAX_WINDOW_SECONDS=15
 ```
@@ -53,26 +72,27 @@ Hugging Face. After that, retrieval stays on your machine.
 
 ## Ingest a rulebook
 
-Put rulebook PDFs and clips under `data/` (gitignored). Call
+Start the backend once; it automatically ingests the configured PDF when the
+local LanceDB tables are missing. To ingest explicitly, call
 `rule_proof.ingest.pipeline.ingest_pdf` with the PDF path, `RetrievalSettings`,
 `IngestSettings`, and the document `title`. Re-ingesting replaces the local
 store at `RETRIEVAL_DB_PATH` (default `data/lancedb`).
 
 ## Run the backend (AgentOS API)
 
-Serve the clip-review workflow through AgentOS:
+Serve the clip-review workflow and rule-expert agent through AgentOS:
 
 ```bash
 uv run python -m rule_proof.main
 ```
 
 On startup, `rule_proof.main` ingests `INGEST_PDF_PATH` (default
-`data/rulebooks/2026-NFL-Rulebook-Text.pdf`) when the local LanceDB tables are
-missing. The server listens on `AGENTOS_HOST`/`AGENTOS_PORT` (default
+`data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf`) when the local LanceDB tables
+are missing. The server listens on `AGENTOS_HOST`/`AGENTOS_PORT` (default
 `127.0.0.1:7777`).
 
-The API exposes only the end-to-end `clip-review` workflow. Send its input as a
-JSON `message` with a question and a local clip path:
+Send a clip-review request as a JSON `message` with a question and a local clip
+path:
 
 ```bash
 curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
@@ -81,7 +101,8 @@ curl -X POST http://127.0.0.1:7777/workflows/clip-review/runs \
 ```
 
 Add optional `start_seconds` and `end_seconds` fields to review a cropped window
-(max 15 seconds).
+(max 15 seconds). Rule-expert chat is available at
+`POST /agents/rule-expert/runs` with `message`, `session_id`, and `stream=false`.
 
 ## Run the UI
 
@@ -91,12 +112,16 @@ Start the backend first, then run the UI:
 uv run streamlit run src/rule_proof/ui/app.py
 ```
 
-The UI lets you upload an MP4, MOV, or WebM clip, crop to the action window
-(max 15 seconds), pick a preset question, and review the cited verdict, sampled
-evidence frames, and reasoning. It saves the upload and sends the question, clip
-path, and selected window to the AgentOS `clip-review` workflow, which extracts
-frames and returns evidence previews. Set `AGENTOS_HOST` and `AGENTOS_PORT` if
-the API is not at `http://127.0.0.1:7777`.
+The UI has two modes. **Clip review** lets you upload an MP4, MOV, or WebM clip,
+crop to the action window (max 15 seconds), pick a preset question, and review
+the cited verdict, sampled evidence frames, and reasoning. **Rule expert** lets
+you chat with a rulebook-grounded agent that answers rule questions with cited
+pages; chat memory is scoped to the current conversation and New chat clears it.
+
+Clip reviews send the question, clip path, and selected window to the AgentOS
+`clip-review` workflow. Rule expert chat uses the AgentOS `rule-expert` agent
+with a local rulebook search tool. Set `AGENTOS_HOST` and `AGENTOS_PORT` if the
+API is not at `http://127.0.0.1:7777`.
 
 ## Evaluate retrieval
 
@@ -111,7 +136,7 @@ the API is not at `http://127.0.0.1:7777`.
 | `src/rule_proof/ingest/` | PDF extraction and token-budgeted chunking |
 | `src/rule_proof/retrieval/` | Hybrid search, reranking, neighbors, and eval |
 | `src/rule_proof/services/` | LanceDB storage, LLM models, and video frame sampling |
-| `src/rule_proof/agents/` | Agno observer, query planner, and verdict agents |
+| `src/rule_proof/agents/` | Agno clip agents and the rule-expert chat agent |
 | `src/rule_proof/workflows/clip_review.py` | End-to-end clip-review workflow |
 | `src/rule_proof/main.py` | Backend entry point: auto-ingest and AgentOS API |
 | `src/rule_proof/ui/` | Streamlit interface |

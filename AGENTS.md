@@ -53,12 +53,9 @@ uv run pytest
 ## Architecture rules
 
 - All application config belongs in Pydantic settings groups in
-  `src/rule_proof/settings.py`; do not add per-agent config classes or duplicate
-  model/endpoint/sampling defaults in agent or service modules.
-- Services receive `Settings` (or a settings group) at construction and own the
-  wiring for models, retrieval, and agents.
-- Agent modules must not import or reconstruct `Settings`; agent builders take
-  already-built Agno models only.
+  `src/rule_proof/settings.py`; use those settings values directly instead of
+  reading environment variables or duplicating model/endpoint/sampling defaults
+  in agent or service modules.
 - Use Agno native agent steps (`Step(agent=...)`) whenever a workflow step is an
   agent; use custom executors only for non-agent work. Do not wrap agents in
   custom executor functions.
