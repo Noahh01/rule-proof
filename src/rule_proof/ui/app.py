@@ -12,6 +12,7 @@ from rule_proof.settings import AgentOSSettings, RetrievalSettings
 from rule_proof.ui import components, runtime
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
+    PRESET_QUESTION_GROUPS,
     PRESET_QUESTIONS,
     RULE_EXPERT_SUGGESTIONS,
     VIDEO_TYPES,
@@ -21,18 +22,30 @@ logger = logging.getLogger(__name__)
 
 RESULT_KEY = "review_result"
 QUESTION_KEY = "review_question"
+CUSTOM_QUESTION_KEY = "review_custom_question"
+CUSTOM_INPUT_KEY = "custom_question_input"
+PRESET_WIDGET_PREFIX = "preset_question:"
 CLIP_PATH_KEY = "current_clip"
 UPLOAD_KEY = "uploaded_clip"
 SCROLL_TOP_KEY = "scroll_top_next"
 PENDING_KEY = "pending_review"
 RUNNING_KEY = "review_running"
 ERROR_KEY = "review_error"
-MODE_KEY = "mode"
-MODE_CLIP = "Clip review"
-MODE_RULE_EXPERT = "Rule expert"
+VIEW_KEY = "view"
+VIEW_LANDING = "landing"
+VIEW_CLIP = "clip"
+VIEW_RULE_EXPERT = "rule_expert"
+WIZARD_STEP_KEY = "wizard_step"
+STEP_CLIP = 1
+STEP_QUESTION = 2
+STEP_REVIEW = 3
+STEP_RESULT = 4
+WIZARD_WINDOW_KEY = "wizard_window"
+WIZARD_DURATION_KEY = "wizard_duration"
 CHAT_MESSAGES_KEY = "rule_expert_messages"
 CHAT_SESSION_KEY = "rule_expert_session"
 CHAT_PENDING_KEY = "rule_expert_pending"
+CHAT_RETRY_KEY = "rule_expert_retry"
 
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
 
@@ -46,21 +59,114 @@ class _UploadedClip(Protocol):
 
 def _init_state() -> None:
     st.session_state.setdefault(QUESTION_KEY, DEFAULT_QUESTION)
-    st.session_state.setdefault(MODE_KEY, MODE_CLIP)
+    st.session_state.setdefault(CUSTOM_QUESTION_KEY, "")
+    st.session_state.setdefault(VIEW_KEY, VIEW_LANDING)
+    st.session_state.setdefault(WIZARD_STEP_KEY, STEP_CLIP)
 
 
-def _start_new_report() -> None:
-    st.session_state.pop(RESULT_KEY, None)
-    st.session_state.pop(CLIP_PATH_KEY, None)
-    st.session_state.pop(PENDING_KEY, None)
-    st.session_state.pop(RUNNING_KEY, None)
-    st.session_state.pop(ERROR_KEY, None)
-    st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
+def _go_home() -> None:
+    st.session_state[VIEW_KEY] = VIEW_LANDING
     st.session_state[SCROLL_TOP_KEY] = True
 
 
-def _clear_clip() -> None:
-    st.session_state.pop(CLIP_PATH_KEY, None)
+def _open_mode(view: str) -> None:
+    st.session_state[VIEW_KEY] = view
+    st.session_state[SCROLL_TOP_KEY] = True
+
+
+def _preset_widget_key(group: str) -> str:
+    return f"{PRESET_WIDGET_PREFIX}{group}"
+
+
+def _preset_widget_keys() -> tuple[str, ...]:
+    return tuple(_preset_widget_key(group) for group in PRESET_QUESTION_GROUPS)
+
+
+def _clear_question_widget_keys() -> None:
+    st.session_state.pop(CUSTOM_INPUT_KEY, None)
+    for key in _preset_widget_keys():
+        st.session_state.pop(key, None)
+
+
+def _restore_question_inputs(question: str) -> None:
+    current_custom = str(st.session_state.get(CUSTOM_QUESTION_KEY) or "").strip()
+    from_custom = current_custom == question or question not in PRESET_QUESTIONS
+    st.session_state[QUESTION_KEY] = question
+    st.session_state[CUSTOM_QUESTION_KEY] = question if from_custom else ""
+    _clear_question_widget_keys()
+
+
+def _reset_question_state() -> None:
+    st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
+    st.session_state[CUSTOM_QUESTION_KEY] = ""
+    _clear_question_widget_keys()
+
+
+def _on_preset_change(widget_key: str) -> None:
+    value = st.session_state.get(widget_key)
+    if not isinstance(value, str) or not value:
+        return
+    st.session_state[QUESTION_KEY] = value
+    st.session_state[CUSTOM_QUESTION_KEY] = ""
+    st.session_state.pop(CUSTOM_INPUT_KEY, None)
+    for key in _preset_widget_keys():
+        if key != widget_key:
+            st.session_state.pop(key, None)
+
+
+def _on_custom_change() -> None:
+    text = str(st.session_state.get(CUSTOM_INPUT_KEY) or "").strip()
+    st.session_state[CUSTOM_QUESTION_KEY] = text
+    if text:
+        st.session_state[QUESTION_KEY] = text
+    else:
+        current = st.session_state.get(QUESTION_KEY)
+        if not isinstance(current, str) or current not in PRESET_QUESTIONS:
+            st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
+    for key in _preset_widget_keys():
+        st.session_state.pop(key, None)
+
+
+def _start_new_review() -> None:
+    for key in (
+        RESULT_KEY,
+        CLIP_PATH_KEY,
+        UPLOAD_KEY,
+        PENDING_KEY,
+        RUNNING_KEY,
+        ERROR_KEY,
+        WIZARD_WINDOW_KEY,
+        WIZARD_DURATION_KEY,
+    ):
+        st.session_state.pop(key, None)
+    _reset_question_state()
+    st.session_state[WIZARD_STEP_KEY] = STEP_CLIP
+    st.session_state[VIEW_KEY] = VIEW_CLIP
+    st.session_state[SCROLL_TOP_KEY] = True
+
+
+def _edit_question() -> None:
+    st.session_state.pop(RESULT_KEY, None)
+    st.session_state.pop(ERROR_KEY, None)
+    _clear_question_widget_keys()
+    st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
+    st.session_state[VIEW_KEY] = VIEW_CLIP
+    st.session_state[SCROLL_TOP_KEY] = True
+
+
+def _replace_clip() -> None:
+    for key in (CLIP_PATH_KEY, UPLOAD_KEY, ERROR_KEY, WIZARD_WINDOW_KEY, WIZARD_DURATION_KEY):
+        st.session_state.pop(key, None)
+
+
+def _back_to_clip() -> None:
+    st.session_state.pop(ERROR_KEY, None)
+    st.session_state[WIZARD_STEP_KEY] = STEP_CLIP
+    st.session_state[SCROLL_TOP_KEY] = True
+
+
+def _set_window(clip_key: str, start: float, end: float) -> None:
+    st.session_state[_clip_window_key(clip_key)] = (float(start), float(end))
 
 
 def _clip_window_key(clip_key: str) -> str:
@@ -130,20 +236,21 @@ def _render_action_window(
     clip_key: str,
     duration: float,
     max_window_seconds: float,
-) -> tuple[float, float | None, bool]:
+) -> tuple[float, float, bool]:
     key = _clip_window_key(clip_key)
     slider_start, slider_end = st.slider(
         "Action window",
         min_value=0.0,
-        max_value=duration,
+        max_value=float(duration),
         step=0.1,
-        format="%.2fs",
+        format="%.1fs",
         key=key,
         help=(
             f"Only frames inside this window are sent to the review. Max {max_window_seconds:g}s."
         ),
     )
     start, end = _clamp_window(float(slider_start), float(slider_end), duration)
+    st.html(components.window_summary_html(start, end, duration))
     if end - start > max_window_seconds + 1e-6:
         st.html(
             components.error_html(
@@ -152,7 +259,62 @@ def _render_action_window(
             )
         )
         return start, end, False
-    return start, end if end < duration - 1e-6 else None, True
+    return start, end, True
+
+
+def _probe_duration(clip_path: Path) -> float | None:
+    try:
+        duration = runtime.probe_clip_duration(clip_path)
+    except VideoProcessingError, OSError, ValueError:
+        logger.warning("Could not read clip duration", exc_info=True)
+        return None
+    return duration if duration > 0 else None
+
+
+def _wizard_window(clip_path: Path) -> tuple[float, float, float] | None:
+    stored = st.session_state.get(WIZARD_WINDOW_KEY)
+    duration = st.session_state.get(WIZARD_DURATION_KEY)
+    if (
+        isinstance(stored, tuple)
+        and len(stored) == 2
+        and isinstance(duration, (int, float))
+        and duration > 0
+    ):
+        start, end = _clamp_window(float(stored[0]), float(stored[1]), float(duration))
+        return start, end, float(duration)
+    probed = _probe_duration(clip_path)
+    if probed is None:
+        return None
+    raw = st.session_state.get(_clip_window_key(f"path:{clip_path}"))
+    if isinstance(raw, tuple) and len(raw) == 2:
+        start, end = _clamp_window(float(raw[0]), float(raw[1]), probed)
+    else:
+        start, end = 0.0, probed
+    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
+    st.session_state[WIZARD_DURATION_KEY] = probed
+    return start, end, probed
+
+
+def _outcome_window(outcome: runtime.ReviewOutcome) -> tuple[float, float, float]:
+    stored = st.session_state.get(WIZARD_WINDOW_KEY)
+    duration = st.session_state.get(WIZARD_DURATION_KEY)
+    if (
+        isinstance(stored, tuple)
+        and len(stored) == 2
+        and isinstance(duration, (int, float))
+        and duration > 0
+    ):
+        start, end = _clamp_window(float(stored[0]), float(stored[1]), float(duration))
+        return start, end, float(duration)
+    duration_value = _probe_duration(outcome.clip_path)
+    if duration_value is None:
+        end = outcome.end_seconds if outcome.end_seconds is not None else outcome.start_seconds
+        duration_value = max(float(end), outcome.start_seconds + 0.1)
+    end_value = float(outcome.end_seconds) if outcome.end_seconds is not None else duration_value
+    start, end = _clamp_window(outcome.start_seconds, end_value, duration_value)
+    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
+    st.session_state[WIZARD_DURATION_KEY] = duration_value
+    return start, end, duration_value
 
 
 def _review_error(exc: Exception) -> tuple[str, str]:
@@ -203,6 +365,7 @@ def _start_new_chat() -> None:
     st.session_state[CHAT_MESSAGES_KEY] = []
     st.session_state[CHAT_SESSION_KEY] = runtime.new_chat_session_id()
     st.session_state.pop(CHAT_PENDING_KEY, None)
+    st.session_state.pop(CHAT_RETRY_KEY, None)
 
 
 def _chat_session_id() -> str:
@@ -213,277 +376,472 @@ def _chat_session_id() -> str:
     return session_id
 
 
-def _render_brand_and_mode(meta: str) -> None:
-    brand_col, mode_col = st.columns([4.5, 1.65], vertical_alignment="center")
-    with brand_col:
-        st.html(components.brand_html(meta=meta, version=__version__))
-    with mode_col, st.container(key="mode-switch"):
-        st.segmented_control(
-            "Mode",
-            options=(MODE_CLIP, MODE_RULE_EXPERT),
-            key=MODE_KEY,
-            label_visibility="collapsed",
-            width="stretch",
-        )
+def _chat_messages() -> list[dict[str, object]]:
+    messages = st.session_state.get(CHAT_MESSAGES_KEY)
+    if not isinstance(messages, list):
+        messages = []
+        st.session_state[CHAT_MESSAGES_KEY] = messages
+    return messages
 
 
-def _render_chat_message(message: dict[str, str]) -> None:
-    role = message.get("role")
-    content = message.get("content", "")
-    if role not in ("user", "assistant") or not content:
+def _mark_last_user_error(title: str, message: str) -> None:
+    messages = _chat_messages()
+    for entry in reversed(messages):
+        if isinstance(entry, dict) and entry.get("role") == "user":
+            entry["error"] = {"title": title, "message": message}
+            return
+
+
+def _retry_message(index: int) -> None:
+    messages = st.session_state.get(CHAT_MESSAGES_KEY)
+    if not isinstance(messages, list) or not 0 <= index < len(messages):
         return
-    with st.chat_message(role):
-        if role == "assistant":
-            st.html(components.reason_html(content))
-        else:
-            st.markdown(content)
+    message = messages[index]
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return
+    content = str(message.get("content", "")).strip()
+    if not content:
+        return
+    message.pop("error", None)
+    st.session_state[CHAT_PENDING_KEY] = content
+    st.session_state[CHAT_RETRY_KEY] = True
+
+
+def _render_app_bar(view: str) -> None:
+    with st.container(key="app-bar"):
+        brand_col, context_col, back_col = st.columns(
+            [2.2, 6.3, 1.5],
+            vertical_alignment="center",
+        )
+        with brand_col:
+            st.button("rule-proof", key="brand-home", type="tertiary", on_click=_go_home)
+        with context_col:
+            st.html(components.app_bar_context_html("2026 NFL Rulebook"))
+        with back_col:
+            if view != VIEW_LANDING:
+                st.button("All modes", key="all-modes", type="tertiary", on_click=_go_home)
+
+
+def _render_landing() -> None:
+    with st.container(key="landing"):
+        st.html(components.landing_intro_html())
+        with st.container(key="mode-cards"):
+            clip_col, expert_col = st.columns(2, gap="medium")
+            with clip_col, st.container(key="mode-clip-card"):
+                st.html(
+                    components.mode_card_html(
+                        kind="clip",
+                        title="Clip Review",
+                        description=(
+                            "Upload a play, crop the action window, get a cited verdict with "
+                            "evidence frames."
+                        ),
+                        cta="Review a clip",
+                    )
+                )
+                st.button(
+                    "Clip Review",
+                    key="choose-clip",
+                    on_click=_open_mode,
+                    args=(VIEW_CLIP,),
+                )
+            with expert_col, st.container(key="mode-rule-expert-card"):
+                st.html(
+                    components.mode_card_html(
+                        kind="rule_expert",
+                        title="Rule Expert",
+                        description=(
+                            "Ask any NFL rule question and get an answer with rulebook citations."
+                        ),
+                        cta="Ask the rulebook",
+                    )
+                )
+                st.button(
+                    "Rule Expert",
+                    key="choose-rule-expert",
+                    on_click=_open_mode,
+                    args=(VIEW_RULE_EXPERT,),
+                )
+        st.html(components.landing_footer_html())
+
+
+def _render_chat_message(index: int, message: dict[str, object]) -> None:
+    role = message.get("role")
+    content = message.get("content")
+    if role not in ("user", "assistant") or not isinstance(content, str) or not content:
+        return
+    if role == "user":
+        with st.container(key=f"chat-user-{index}"):
+            st.html(components.chat_role_label_html("user"))
+            st.html(components.user_message_html(content))
+        error = message.get("error")
+        if isinstance(error, dict):
+            with st.container(key=f"chat-error-{index}"):
+                st.html(
+                    components.error_html(
+                        str(error.get("message", "")),
+                        title=str(error.get("title", "Rule expert error")),
+                    )
+                )
+                st.button(
+                    "Retry",
+                    key=f"retry-message-{index}",
+                    on_click=_retry_message,
+                    args=(index,),
+                )
+    else:
+        with st.container(key=f"chat-assistant-{index}"):
+            st.html(components.chat_role_label_html("assistant"))
+            st.markdown(components.answer_markdown(content), unsafe_allow_html=True)
+            sources = components.chat_sources_html(content)
+            if sources:
+                st.html(sources)
 
 
 def _render_rule_expert_suggestions() -> None:
-    st.caption("Try asking")
-    with st.container(
-        horizontal=True,
-        wrap=True,
-        gap="small",
-        key="rule-expert-suggestions",
-    ):
-        for index, suggestion in enumerate(RULE_EXPERT_SUGGESTIONS):
-            if st.button(
-                suggestion,
-                key=f"rule-expert-suggestion-{index}",
-                size="small",
-            ):
-                st.session_state[CHAT_PENDING_KEY] = suggestion
-                st.rerun()
+    with st.container(key="starter-chips"):
+        for row_start in range(0, len(RULE_EXPERT_SUGGESTIONS), 2):
+            row = RULE_EXPERT_SUGGESTIONS[row_start : row_start + 2]
+            cols = st.columns(len(row), gap="small")
+            for offset, (column, suggestion) in enumerate(zip(cols, row, strict=True), row_start):
+                with column:
+                    if st.button(
+                        suggestion,
+                        key=f"rule-expert-suggestion-{offset}",
+                        width="stretch",
+                    ):
+                        st.session_state[CHAT_PENDING_KEY] = suggestion
+                        st.session_state.pop(CHAT_RETRY_KEY, None)
+                        st.rerun()
 
 
 def _render_rule_expert(agentos: AgentOSSettings) -> None:
     session_id = _chat_session_id()
-    messages = st.session_state.setdefault(CHAT_MESSAGES_KEY, [])
-    if not isinstance(messages, list):
-        messages = []
-        st.session_state[CHAT_MESSAGES_KEY] = messages
+    messages = _chat_messages()
 
-    st.html(components.rule_expert_hero_html())
-    with st.container(horizontal=True, horizontal_alignment="right"):
-        st.button(
-            "New chat",
-            key="new-chat",
-            icon=":material/add:",
-            on_click=_start_new_chat,
-        )
+    with st.container(key="mode-header"):
+        title_col, action_col = st.columns([5, 1.5], vertical_alignment="center")
+        with title_col:
+            st.html(
+                components.mode_header_html(
+                    "Rule Expert",
+                    "Ask any NFL rule question for an answer with rulebook citations.",
+                )
+            )
+        with action_col:
+            st.button(
+                "New chat",
+                key="new-chat",
+                on_click=_start_new_chat,
+                width="stretch",
+            )
 
-    pending = st.session_state.pop(CHAT_PENDING_KEY, None)
-    pending = pending.strip() or None if isinstance(pending, str) else None
-
-    if pending is not None:
+    raw_pending = st.session_state.get(CHAT_PENDING_KEY)
+    pending = raw_pending.strip() if isinstance(raw_pending, str) else None
+    pending = pending or None
+    retrying = bool(st.session_state.get(CHAT_RETRY_KEY))
+    if pending is not None and not retrying:
         messages.append({"role": "user", "content": pending})
+    if pending is None:
+        st.session_state.pop(CHAT_PENDING_KEY, None)
+        st.session_state.pop(CHAT_RETRY_KEY, None)
 
-    for message in messages:
-        _render_chat_message(message)
+    with st.container(key="chat-shell"):
+        with st.container(key="chat-transcript"):
+            if not messages and pending is None:
+                st.html(components.chat_empty_html())
+                _render_rule_expert_suggestions()
+            else:
+                for index, message in enumerate(messages):
+                    if isinstance(message, dict):
+                        _render_chat_message(index, message)
+                if pending is not None:
+                    with st.container(key=f"chat-assistant-{len(messages)}"):
+                        st.html(components.chat_role_label_html("assistant"))
+                        st.html(components.chat_status_html())
+            st.html(components.chat_scroll_html(), unsafe_allow_javascript=True)
+        with st.container(key="chat-composer"):
+            prompt = st.chat_input(
+                "Ask about an NFL rule…",
+                key="chat-input",
+                disabled=pending is not None,
+            )
 
-    if not messages and pending is None:
-        _render_rule_expert_suggestions()
-
-    if pending is not None:
-        with st.chat_message("assistant"):
+        if pending is not None:
             try:
-                with st.spinner("Checking the rulebook..."):
-                    reply = runtime.request_rule_expert(pending, session_id, agentos)
+                reply = runtime.request_rule_expert(pending, session_id, agentos)
             except (runtime.AgentOSError, OpenAIError, ValueError, RuntimeError, OSError) as exc:
                 logger.exception("Rule expert request failed")
                 title, message = _chat_error(exc)
-                st.html(components.error_html(message, title=title))
+                _mark_last_user_error(title, message)
+                st.session_state.pop(CHAT_PENDING_KEY, None)
+                st.session_state.pop(CHAT_RETRY_KEY, None)
+                st.rerun()
             else:
                 messages.append({"role": "assistant", "content": reply})
+                st.session_state.pop(CHAT_PENDING_KEY, None)
+                st.session_state.pop(CHAT_RETRY_KEY, None)
                 st.rerun()
 
-    prompt = st.chat_input("Ask an NFL rulebook question")
     if prompt and prompt.strip():
         st.session_state[CHAT_PENDING_KEY] = prompt.strip()
+        st.session_state.pop(CHAT_RETRY_KEY, None)
         st.rerun()
 
 
-def _render_clip_step(
-    max_window_seconds: float,
-) -> tuple[_UploadedClip | None, Path | None, float, float | None, bool]:
+def _render_clip_step(retrieval: RetrievalSettings, max_window_seconds: float) -> None:
     st.html(
         components.step_header_html(
             "01",
-            "Choose a clip",
-            f"Upload one NFL clip and crop to the action window (max {max_window_seconds:g}s).",
+            "Clip",
+            f"Upload a clip and crop the action window (max {max_window_seconds:g}s).",
         )
     )
     current = st.session_state.get(CLIP_PATH_KEY)
     current_clip = current if isinstance(current, Path) and current.is_file() else None
+    uploaded: _UploadedClip | None = None
+    if current_clip is None:
+        with st.container(key="clip-upload"):
+            uploaded = st.file_uploader(
+                "Upload one clip",
+                type=list(VIDEO_TYPES),
+                accept_multiple_files=False,
+                key=UPLOAD_KEY,
+                label_visibility="collapsed",
+            )
+
+    clip_key: str | None = None
+    clip_name = ""
+    clip_suffix = ""
+    clip_size = 0
+    preview_data: str | bytes | None = None
+    preview_format = "video/mp4"
     if current_clip is not None:
         clip_key = f"path:{current_clip}"
-        duration = _clip_duration(clip_key, current_clip, None)
-        preview_start, preview_end = (
-            _init_window_state(clip_key, duration, max_window_seconds)
-            if duration is not None
-            else (0.0, None)
-        )
-        video_start, video_end = _video_window(preview_start, preview_end)
-        with st.container(key="clip-preview"):
-            st.video(
-                str(current_clip),
-                format=runtime.video_mime_type(current_clip),
-                start_time=video_start,
-                end_time=video_end,
-                alt=f"Preview of {current_clip.name}",
-            )
-            st.html(
-                components.clip_meta_html(
-                    current_clip.name,
-                    current_clip.suffix,
-                    current_clip.stat().st_size,
-                )
-            )
-        start_seconds, end_seconds, window_valid = (
-            _render_action_window(clip_key, duration, max_window_seconds)
-            if duration is not None
-            else (0.0, None, False)
-        )
-        st.button(
-            "Replace clip",
-            key="replace-clip",
-            icon=":material/upload:",
-            on_click=_clear_clip,
-        )
-        return None, current_clip, start_seconds, end_seconds, window_valid
-    with st.container(key="clip-upload"):
-        uploaded = st.file_uploader(
-            "Upload one clip",
-            type=list(VIDEO_TYPES),
-            accept_multiple_files=False,
-            key=UPLOAD_KEY,
-            label_visibility="collapsed",
-        )
-    if uploaded is not None:
+        clip_name = current_clip.name
+        clip_suffix = current_clip.suffix
+        clip_size = current_clip.stat().st_size
+        preview_data = str(current_clip)
+        preview_format = runtime.video_mime_type(current_clip)
+    elif uploaded is not None:
         data = uploaded.getvalue()
         clip_key = f"upload:{uploaded.name}:{len(data)}"
-        duration = _clip_duration(clip_key, None, uploaded)
-        preview_start, preview_end = (
-            _init_window_state(clip_key, duration, max_window_seconds)
-            if duration is not None
-            else (0.0, None)
-        )
-        video_start, video_end = _video_window(preview_start, preview_end)
-        with st.container(key="clip-preview"):
-            st.video(
-                data,
-                format=uploaded.type or "video/mp4",
-                start_time=video_start,
-                end_time=video_end,
-                alt=f"Preview of {uploaded.name}",
-            )
-            st.html(
-                components.clip_meta_html(
-                    uploaded.name,
-                    Path(uploaded.name).suffix,
-                    len(data),
-                )
-            )
-        start_seconds, end_seconds, window_valid = (
-            _render_action_window(clip_key, duration, max_window_seconds)
-            if duration is not None
-            else (0.0, None, False)
-        )
-        return uploaded, None, start_seconds, end_seconds, window_valid
-    return None, None, 0.0, None, False
+        clip_name = uploaded.name
+        clip_suffix = Path(uploaded.name).suffix
+        clip_size = len(data)
+        preview_data = data
+        preview_format = uploaded.type or "video/mp4"
 
-
-def _render_question_step() -> None:
-    st.html(
-        components.step_header_html(
-            "02",
-            "Pick a question",
-            "Choose what the review should check. The review checks the clip's visible "
-            "facts against the NFL rulebook.",
-        )
-    )
-    st.pills(
-        "Preset questions",
-        PRESET_QUESTIONS,
-        key=QUESTION_KEY,
-        wrap=True,
-    )
-
-
-def _render_form(
-    retrieval: RetrievalSettings,
-    agentos: AgentOSSettings,
-    max_window_seconds: float,
-) -> None:
-    stored_error = st.session_state.pop(ERROR_KEY, None)
-    if isinstance(stored_error, tuple) and len(stored_error) == 2:
-        title, message = stored_error
-        st.html(components.error_html(str(message), title=str(title)))
-    with st.container(key="workbench"):
-        (
-            uploaded,
+    can_continue = False
+    start_seconds = 0.0
+    end_seconds = 0.0
+    duration: float | None = None
+    if clip_key is not None and preview_data is not None:
+        duration = _clip_duration(
+            clip_key,
             current_clip,
-            start_seconds,
-            end_seconds,
-            window_valid,
-        ) = _render_clip_step(max_window_seconds)
-        st.html(components.divider_html())
-        _render_question_step()
-        st.html(components.divider_html())
-        st.html(
-            components.step_header_html(
-                "03",
-                "Run the review",
-                "The clip is observed, relevant NFL rulebook passages are retrieved, and "
-                "the verdict cites the pages it uses.",
-            )
+            uploaded if current_clip is None else None,
         )
-        question = str(st.session_state.get(QUESTION_KEY) or "").strip()
-        analyze = st.button(
-            "Review clip",
-            key="review-button",
-            type="primary",
-            icon=":material/play_arrow:",
-            width="stretch",
-            disabled=(uploaded is None and current_clip is None)
-            or not question
-            or not window_valid,
-        )
-
-    error_slot = st.empty()
-    if not analyze:
-        return
-
-    if uploaded is not None:
-        review_id = runtime.new_review_id()
-        try:
-            clip_path = runtime.save_uploaded_clip(
-                uploaded.name,
-                uploaded.getvalue(),
-                retrieval,
-                review_id,
+        if duration is not None:
+            preview_start, preview_end = _init_window_state(
+                clip_key,
+                duration,
+                max_window_seconds,
             )
-        except (OSError, ValueError) as exc:
-            logger.exception("Could not save uploaded clip")
-            with error_slot:
+            video_start, video_end = _video_window(preview_start, preview_end)
+            with st.container(key="clip-preview"):
+                st.video(
+                    preview_data,
+                    format=preview_format,
+                    start_time=video_start,
+                    end_time=video_end,
+                    alt=f"Preview of {clip_name}",
+                )
+                st.html(components.clip_meta_html(clip_name, clip_suffix, clip_size))
+            start_seconds, end_seconds, window_valid = _render_action_window(
+                clip_key,
+                duration,
+                max_window_seconds,
+            )
+            with st.container(
+                key="window-actions",
+                horizontal=True,
+                gap="small",
+                vertical_alignment="center",
+            ):
+                st.button(
+                    "First 15s",
+                    key="window-first-15",
+                    on_click=_set_window,
+                    args=(clip_key, 0.0, min(duration, 15.0, max_window_seconds)),
+                )
+                st.button(
+                    "Reset",
+                    key="window-reset",
+                    on_click=_set_window,
+                    args=(clip_key, 0.0, min(duration, max_window_seconds)),
+                )
+            st.button(
+                "Replace clip",
+                key="replace-clip",
+                on_click=_replace_clip,
+            )
+            can_continue = window_valid
+
+    if st.button(
+        "Continue",
+        key="clip-continue",
+        type="primary",
+        disabled=not can_continue,
+        width="stretch",
+    ):
+        if current_clip is None and uploaded is not None and duration is not None:
+            review_id = runtime.new_review_id()
+            try:
+                clip_path = runtime.save_uploaded_clip(
+                    uploaded.name,
+                    uploaded.getvalue(),
+                    retrieval,
+                    review_id,
+                )
+            except (OSError, ValueError) as exc:
+                logger.exception("Could not save uploaded clip")
                 st.html(components.error_html(str(exc), title="Could not save clip"))
+                return
+            st.session_state[CLIP_PATH_KEY] = clip_path
+            st.session_state[_clip_window_key(f"path:{clip_path}")] = (
+                start_seconds,
+                end_seconds,
+            )
+        elif current_clip is not None:
+            clip_path = current_clip
+            st.session_state[CLIP_PATH_KEY] = clip_path
+        else:
             return
-    elif current_clip is not None:
-        clip_path = current_clip
-    else:
-        with error_slot:
-            st.html(components.error_html("Upload a clip to review.", title="Missing clip"))
-        return
+        st.session_state[WIZARD_WINDOW_KEY] = (start_seconds, end_seconds)
+        st.session_state[WIZARD_DURATION_KEY] = duration
+        st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
+        st.session_state.pop(ERROR_KEY, None)
+        st.session_state[SCROLL_TOP_KEY] = True
+        st.rerun()
 
+
+def _render_question_pickers() -> str:
+    custom_saved = str(st.session_state.get(CUSTOM_QUESTION_KEY) or "")
+    if CUSTOM_INPUT_KEY not in st.session_state:
+        st.session_state[CUSTOM_INPUT_KEY] = custom_saved
+    selected_presets: list[str] = []
+    for group, questions in PRESET_QUESTION_GROUPS.items():
+        widget_key = _preset_widget_key(group)
+        if widget_key not in st.session_state:
+            selected = st.session_state.get(QUESTION_KEY)
+            st.session_state[widget_key] = (
+                selected if not custom_saved and selected in questions else None
+            )
+        value = st.pills(
+            group,
+            questions,
+            key=widget_key,
+            on_change=_on_preset_change,
+            args=(widget_key,),
+            wrap=True,
+        )
+        if isinstance(value, str) and value:
+            selected_presets.append(value)
+    custom_value = st.text_input(
+        "Custom question",
+        key=CUSTOM_INPUT_KEY,
+        placeholder="Ask about this clip…",
+        on_change=_on_custom_change,
+    )
+    custom = str(custom_value or "").strip()
+    if custom:
+        question = custom
+    elif selected_presets:
+        question = selected_presets[-1]
+    else:
+        stored = st.session_state.get(QUESTION_KEY)
+        question = (
+            stored.strip() if isinstance(stored, str) and stored.strip() else DEFAULT_QUESTION
+        )
+    st.session_state[QUESTION_KEY] = question
+    st.session_state[CUSTOM_QUESTION_KEY] = custom
+    return question
+
+
+def _submit_review(
+    question: str,
+    clip_path: Path,
+    window: tuple[float, float, float],
+) -> None:
+    start, end, duration = window
+    end_seconds = None if end >= duration - 1e-6 else end
+    st.session_state.pop(ERROR_KEY, None)
+    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
+    st.session_state[WIZARD_DURATION_KEY] = duration
     st.session_state[CLIP_PATH_KEY] = clip_path
     st.session_state[PENDING_KEY] = runtime.PendingReview(
         question=question,
         clip_path=clip_path,
-        start_seconds=start_seconds,
+        start_seconds=start,
         end_seconds=end_seconds,
     )
+    st.session_state[WIZARD_STEP_KEY] = STEP_REVIEW
+    st.session_state[SCROLL_TOP_KEY] = True
     st.rerun()
+
+
+def _render_question_step() -> None:
+    error = st.session_state.get(ERROR_KEY)
+    if isinstance(error, tuple) and len(error) == 2:
+        st.html(components.error_html(str(error[1]), title=str(error[0])))
+    st.html(
+        components.step_header_html(
+            "02",
+            "Question",
+            "Pick a preset or write your own question.",
+        )
+    )
+    current = st.session_state.get(CLIP_PATH_KEY)
+    current_clip = current if isinstance(current, Path) and current.is_file() else None
+    question = _render_question_pickers()
+    window = _wizard_window(current_clip) if current_clip is not None else None
+    if current_clip is not None and window is not None:
+        start, end, duration = window
+        st.html(
+            components.review_summary_html(
+                clip_name=current_clip.name,
+                suffix=current_clip.suffix,
+                size_bytes=current_clip.stat().st_size,
+                window=components.window_label(start, end, duration),
+                question=question,
+            )
+        )
+    else:
+        st.html(
+            components.error_html(
+                "Clip or action window missing. Go back and choose a clip.",
+                title="Clip missing",
+            )
+        )
+    back_col, review_col = st.columns([1, 2], gap="small")
+    with back_col:
+        st.button(
+            "Back",
+            key="question-back",
+            on_click=_back_to_clip,
+            width="stretch",
+        )
+    with review_col:
+        clicked = st.button(
+            "Review clip",
+            key="review-button",
+            type="primary",
+            disabled=current_clip is None or not question or window is None,
+            width="stretch",
+        )
+        if clicked and current_clip is not None and window is not None:
+            _submit_review(question, current_clip, window)
 
 
 def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
@@ -518,11 +876,12 @@ def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings
     st.session_state.pop(PENDING_KEY, None)
     if error is not None or outcome is None:
         st.session_state[CLIP_PATH_KEY] = pending.clip_path
-        st.session_state[QUESTION_KEY] = pending.question
+        _restore_question_inputs(pending.question)
         st.session_state[ERROR_KEY] = error or (
             "Review failed",
             "The review service returned no result. Try again in a moment.",
         )
+        st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
         st.session_state[SCROLL_TOP_KEY] = True
         st.rerun()
         return
@@ -530,88 +889,116 @@ def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings
     st.session_state[RESULT_KEY] = outcome
     st.session_state[CLIP_PATH_KEY] = pending.clip_path
     st.session_state.pop(ERROR_KEY, None)
+    st.session_state[WIZARD_STEP_KEY] = STEP_RESULT
     st.session_state[SCROLL_TOP_KEY] = True
     st.rerun()
 
 
-def _render_loading(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
-    st.html(components.brand_html(meta="NFL rulebook clip review", version=__version__))
-    with st.container(key="loading-view"):
-        st.html(
-            components.loading_html(
-                clip_name=pending.clip_path.name,
-                question=pending.question,
-            ),
-            unsafe_allow_javascript=True,
-        )
+def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
+    window = _wizard_window(pending.clip_path)
+    window_text = ""
+    if window is not None:
+        start, end, duration = window
+        window_text = components.window_label(start, end, duration)
+    st.html(
+        components.loading_html(
+            clip_name=pending.clip_path.name,
+            question=pending.question,
+            window=window_text,
+        ),
+        unsafe_allow_javascript=True,
+    )
     _run_pending_review(pending, agentos)
 
 
-def _render_results(outcome: runtime.ReviewOutcome, *, scroll_top: bool = False) -> None:
-    header_col, action_col = st.columns([4.5, 1.25], vertical_alignment="center")
-    with header_col:
-        st.html(components.brand_html(meta="NFL rulebook review", version=__version__))
-    with action_col:
-        if st.button("New report", key="new-report", icon=":material/add:", width="stretch"):
-            _start_new_report()
-            st.rerun()
-
-    st.html(components.verdict_html(outcome.verdict.verdict, outcome.question))
-    st.html(components.section_header_html("Reasoning", "NFL rulebook pages it relies on"))
+def _render_results(outcome: runtime.ReviewOutcome) -> None:
+    start, end, duration = _outcome_window(outcome)
+    window_text = components.window_label(start, end, duration)
+    st.html(
+        components.verdict_html(
+            outcome.verdict.verdict,
+            outcome.question,
+            clip_name=outcome.clip_path.name,
+            window=window_text,
+        )
+    )
+    st.html(components.section_header_html("Reasoning", "NFL Rulebook pages cited"))
     st.html(components.rule_panel_html(outcome.verdict.reason))
     frame_count = len(outcome.frames)
     frame_label = "frame" if frame_count == 1 else "frames"
-    with st.expander(
-        f"Evidence: {frame_count} sampled {frame_label}",
-        icon=":material/movie:",
-        expanded=False,
-        key="evidence-expander",
-    ):
-        video_start, video_end = _video_window(
-            outcome.start_seconds,
-            outcome.end_seconds,
+    st.html(components.section_header_html("Evidence", f"{frame_count} sampled {frame_label}"))
+    video_start, video_end = _video_window(start, end)
+    with st.container(key="clip-preview"):
+        st.video(
+            str(outcome.clip_path),
+            format=runtime.video_mime_type(outcome.clip_path),
+            start_time=video_start,
+            end_time=video_end,
+            alt=f"Clip being reviewed: {outcome.clip_path.name}",
         )
-        with st.container(key="clip-preview"):
-            st.video(
-                str(outcome.clip_path),
-                format=runtime.video_mime_type(outcome.clip_path),
-                start_time=video_start,
-                end_time=video_end,
-                alt=f"Clip being reviewed: {outcome.clip_path.name}",
+        st.html(
+            components.clip_meta_html(
+                outcome.clip_path.name,
+                outcome.clip_path.suffix,
+                outcome.clip_path.stat().st_size,
             )
-            st.html(
-                components.clip_meta_html(
-                    outcome.clip_path.name,
-                    outcome.clip_path.suffix,
-                    outcome.clip_path.stat().st_size,
-                )
-            )
-        st.html(components.carousel_html(outcome.frames))
-    st.download_button(
-        "Download report",
-        data=components.report_html(
-            question=outcome.question,
-            verdict=outcome.verdict.verdict,
-            reason=outcome.verdict.reason,
-            clip_name=outcome.clip_path.name,
-            frames=outcome.frames,
-            version=__version__,
-        ),
-        file_name=f"rule-proof-{outcome.clip_path.stem}.html",
-        mime="text/html",
-        icon=":material/download:",
-        key="download-report",
-        width="stretch",
-    )
-    if scroll_top:
-        st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
+        )
+    st.html(components.carousel_html(outcome.frames))
+    with st.container(key="result-actions", horizontal=True, wrap=True, gap="small"):
+        st.download_button(
+            "Download report",
+            data=components.report_html(
+                question=outcome.question,
+                verdict=outcome.verdict.verdict,
+                reason=outcome.verdict.reason,
+                clip_name=outcome.clip_path.name,
+                frames=outcome.frames,
+                version=__version__,
+            ),
+            file_name=f"rule-proof-{outcome.clip_path.stem}.html",
+            mime="text/html",
+            key="download-report",
+            type="primary",
+        )
+        st.button("Edit question", key="edit-question", on_click=_edit_question)
+        st.button("New review", key="new-review", on_click=_start_new_review)
+
+
+def _render_clip_flow(
+    retrieval: RetrievalSettings,
+    agentos: AgentOSSettings,
+    max_window_seconds: float,
+) -> None:
+    pending = st.session_state.get(PENDING_KEY)
+    valid_pending = pending if isinstance(pending, runtime.PendingReview) else None
+    outcome = st.session_state.get(RESULT_KEY)
+    step = st.session_state.get(WIZARD_STEP_KEY, STEP_CLIP)
+    if not isinstance(step, int) or step not in (
+        STEP_CLIP,
+        STEP_QUESTION,
+        STEP_REVIEW,
+        STEP_RESULT,
+    ):
+        step = STEP_CLIP
+    if valid_pending is not None:
+        step = STEP_REVIEW
+    active_step = min(step, 3)
+    st.html(components.stepper_html(active_step, complete=step == STEP_RESULT))
+
+    if valid_pending is not None:
+        _render_reviewing(valid_pending, agentos)
+    elif isinstance(outcome, runtime.ReviewOutcome) and step == STEP_RESULT:
+        _render_results(outcome)
+    elif step in (STEP_QUESTION, STEP_REVIEW):
+        _render_question_step()
+    else:
+        _render_clip_step(retrieval, max_window_seconds)
 
 
 def main() -> None:
     """Render the rule-proof Streamlit app."""
     st.set_page_config(
-        page_title="Rule Proof",
-        page_icon="⚖️",
+        page_title="rule-proof",
         layout="wide",
         initial_sidebar_state="collapsed",
     )
@@ -619,29 +1006,23 @@ def main() -> None:
     _init_state()
     settings = runtime.get_settings()
     scroll_top = bool(st.session_state.pop(SCROLL_TOP_KEY, False))
-    pending = st.session_state.get(PENDING_KEY)
-    valid_pending = pending if isinstance(pending, runtime.PendingReview) else None
+    view = st.session_state.get(VIEW_KEY, VIEW_LANDING)
+    if view not in (VIEW_LANDING, VIEW_CLIP, VIEW_RULE_EXPERT):
+        view = VIEW_LANDING
     with st.container(key="page"):
-        outcome = st.session_state.get(RESULT_KEY)
-        if valid_pending is not None:
-            _render_loading(valid_pending, settings.agentos)
-        elif isinstance(outcome, runtime.ReviewOutcome):
-            _render_results(outcome, scroll_top=scroll_top)
+        _render_app_bar(view)
+        if view == VIEW_CLIP:
+            _render_clip_flow(
+                settings.retrieval,
+                settings.agentos,
+                settings.video.max_window_seconds,
+            )
+        elif view == VIEW_RULE_EXPERT:
+            _render_rule_expert(settings.agentos)
         else:
-            mode = st.session_state.get(MODE_KEY, MODE_CLIP)
-            if mode == MODE_RULE_EXPERT:
-                _render_brand_and_mode("NFL rulebook rule expert")
-                _render_rule_expert(settings.agentos)
-            else:
-                _render_brand_and_mode("NFL rulebook clip review")
-                st.html(components.hero_html())
-                _render_form(
-                    settings.retrieval,
-                    settings.agentos,
-                    settings.video.max_window_seconds,
-                )
-            if scroll_top:
-                st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
+            _render_landing()
+        if scroll_top:
+            st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
 
 
 main()

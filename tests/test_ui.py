@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -7,10 +8,16 @@ from rule_proof.agents.models import (
     ClipEvidenceFrame,
     ClipReviewResult,
     ClipVerdict,
+    VerdictLabel,
 )
 from rule_proof.settings import RetrievalSettings, Settings
 from rule_proof.ui import components, runtime
-from rule_proof.ui.presets import DEFAULT_QUESTION, PRESET_QUESTIONS
+from rule_proof.ui.presets import (
+    DEFAULT_QUESTION,
+    PRESET_QUESTION_GROUPS,
+    PRESET_QUESTIONS,
+    RULE_EXPERT_SUGGESTIONS,
+)
 
 APP_PATH = Path(__file__).parents[1] / "src" / "rule_proof" / "ui" / "app.py"
 
@@ -22,11 +29,64 @@ def _settings(tmp_path: Path) -> Settings:
     )
 
 
-def test_verdict_styles_map_known_verdicts_to_colors() -> None:
-    assert components.verdict_style("Penalty").slug == "penalty"
-    assert components.verdict_style("No penalty").slug == "no-penalty"
-    assert components.verdict_style("Insufficient evidence").slug == "insufficient"
+def _button(at: AppTest, label: str) -> object:
+    return next(button for button in at.button if button.label == label)
+
+
+def _html_text(at: AppTest) -> str:
+    return "\n".join(html.value for html in at.html)
+
+
+def _open_clip_mode(at: AppTest) -> None:
+    _button(at, "Clip Review").click().run()
+
+
+def _goto_question_step(at: AppTest, clip: Path) -> None:
+    at.run()
+    _open_clip_mode(at)
+    at.session_state["current_clip"] = clip
+    at.run()
+    _button(at, "Continue").click().run()
+    assert at.session_state["wizard_step"] == 2
+
+
+def _outcome(
+    question: str,
+    clip_path: Path,
+    *,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+) -> runtime.ReviewOutcome:
+    return runtime.ReviewOutcome(
+        verdict=ClipVerdict(
+            verdict="Catch",
+            reason="Control and a football move [2026 NFL Rulebook p. 31].",
+        ),
+        question=question,
+        clip_path=clip_path,
+        frames=(ClipEvidenceFrame(timestamp=1.25, data_url="data:image/jpeg;base64,abc"),),
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    )
+
+
+def test_verdict_styles_cover_every_verdict_family() -> None:
+    labels = get_args(VerdictLabel)
+    assert set(labels) <= set(components.VERDICT_STYLES)
+    slugs = [components.verdict_style(label).slug for label in labels]
+    assert len(set(slugs)) == len(labels)
+    assert "neutral" not in slugs
+    for label in labels:
+        style = components.verdict_style(label)
+        assert style.color != "#6E6A60"
+        assert style.icon
     assert components.verdict_style("Something else").slug == "neutral"
+
+
+def test_window_label_formats_selected_range_and_duration() -> None:
+    assert components.window_label(0.0, 12.5, 30.0) == "0.0s – 12.5s · 12.5s of 30s"
+    rendered = components.window_summary_html(2.0, 9.0, 15.0)
+    assert "2.0s – 9.0s · 7.0s of 15s" in rendered
 
 
 def test_format_timestamp_uses_seconds() -> None:
@@ -75,14 +135,22 @@ def test_citations_html_is_empty_without_citations() -> None:
 
     assert "Cited pages" in rendered
     assert "[rules.pdf p. 7]" in rendered
+    assert "Sources" in components.citations_html(("rules.pdf p. 7",), label="Sources")
 
 
-def test_verdict_html_uses_verdict_style_and_escapes_question() -> None:
-    rendered = components.verdict_html("No penalty", "Was there a <foul>?")
+def test_verdict_html_uses_verdict_style_and_escapes_context() -> None:
+    rendered = components.verdict_html(
+        "No penalty",
+        "Was there a <foul>?",
+        clip_name="clip<1>.mp4",
+        window="0.0s – 5.0s · 5.0s of 10s",
+    )
 
     assert "rp-verdict--no-penalty" in rendered
     assert "No penalty" in rendered
     assert "&lt;foul&gt;" in rendered
+    assert "clip&lt;1&gt;.mp4" in rendered
+    assert "0.0s – 5.0s" in rendered
 
 
 def test_rule_panel_html_combines_reason_and_citations() -> None:
@@ -102,6 +170,46 @@ def test_step_header_and_section_header_escape_text() -> None:
     assert "Choose a &lt;clip&gt;" in step
     assert "Evidence" in section
     assert "3 selected frames" in section
+
+
+def test_stepper_marks_active_and_complete_steps() -> None:
+    active = components.stepper_html(2)
+    assert 'aria-current="step"' in active
+    assert "rp-stepper__item--active" in active
+    assert "rp-stepper__item--done" in active
+    assert "Clip" in active and "Question" in active and "Review" in active
+
+    complete = components.stepper_html(3, complete=True)
+    assert 'aria-current="step"' not in complete
+    assert complete.count("rp-stepper__item--done") == 3
+
+
+def test_landing_and_mode_card_components() -> None:
+    intro = components.landing_intro_html()
+    assert "NFL rulebook review" in intro
+    assert "Check the call against the rulebook." in intro
+    assert "Upload a play for a cited ruling, or ask the rulebook directly." in intro
+
+    clip = components.mode_card_html(
+        kind="clip",
+        title="Clip Review",
+        description="Upload a play.",
+        cta="Review a clip",
+    )
+    expert = components.mode_card_html(
+        kind="rule_expert",
+        title="Rule Expert",
+        description="Ask a question.",
+        cta="Ask the rulebook",
+    )
+
+    assert "Clip Review" in clip
+    assert "rp-mode-card--primary" in clip
+    assert "Rule Expert" in expert
+    assert "rp-mode-card--secondary" in expert
+    assert '<img src="data:image/svg+xml;base64,' in clip
+    assert "<svg" not in clip
+    assert "Grounded in the 2026 NFL Rulebook" in components.landing_footer_html()
 
 
 def test_carousel_html_renders_timestamped_frames() -> None:
@@ -124,38 +232,66 @@ def test_carousel_html_renders_timestamped_frames() -> None:
 
 
 def test_brand_and_verdict_icons_are_img_data_uris() -> None:
-    brand = components.brand_html(meta="Clip review", version="0.1.0")
+    brand = components.brand_html(meta="Clip review")
     verdict = components.verdict_html("Penalty", "Was there a foul?")
 
     assert '<img src="data:image/svg+xml;base64,' in brand
     assert "<svg" not in brand
-    assert '<span class="rp-version">v0.1.0</span>' in brand
+    assert "rp-version" not in brand
+    assert "2026" not in brand
     assert '<img src="data:image/svg+xml;base64,' in verdict
     assert "<svg" not in verdict
 
 
-def test_loading_html_is_user_facing_and_hides_internal_names() -> None:
+def test_loading_html_is_user_facing_and_shows_stages_without_fake_bar() -> None:
     rendered = components.loading_html()
 
     assert "Reviewing the clip" in rendered
     assert "Sampling frames" in rendered
-    assert "Observing the clip" in rendered
-    assert "Checking the rulebook" in rendered
-    assert "Writing the verdict" in rendered
+    assert "Observing clip" in rendered
+    assert "Retrieving rules" in rendered
+    assert "Deciding verdict" in rendered
     assert "0s elapsed" in rendered
+    assert "rp-loading__bar" not in rendered
     assert "AgentOS" not in rendered
     assert "scrollIntoView" in rendered
 
 
-def test_loading_html_shows_escaped_clip_and_question_context() -> None:
+def test_loading_html_shows_escaped_clip_question_and_window_context() -> None:
     rendered = components.loading_html(
         clip_name="my <clip>.mp4",
         question="Was there a <foul>?",
+        window="0.0s – 12.5s · 12.5s of 30s",
     )
 
     assert "my &lt;clip&gt;.mp4" in rendered
     assert "Was there a &lt;foul&gt;?" in rendered
+    assert "0.0s – 12.5s" in rendered
     assert "<foul>" not in rendered
+
+
+def test_chat_components_render_roles_markdown_citations_and_status() -> None:
+    empty = components.chat_empty_html()
+    assert "Ask the rulebook" in empty
+    assert "You" in components.chat_role_label_html("user")
+    assert "Rule Expert" in components.chat_role_label_html("assistant")
+
+    user = components.user_message_html("<script>hi</script>\nnext")
+    assert "<script>" not in user
+    assert "&lt;script&gt;hi&lt;/script&gt;<br>next" in user
+
+    answer = components.answer_markdown(
+        "<b>deep</b> [rules.pdf p. 7] and [2026 NFL Rulebook pp. 8-9]."
+    )
+    assert "&lt;b&gt;deep&lt;/b&gt;" in answer
+    assert '<span class="rp-citation">[rules.pdf p. 7]</span>' in answer
+    assert '<span class="rp-citation">[2026 NFL Rulebook pp. 8-9]</span>' in answer
+
+    sources = components.chat_sources_html("Control [rules.pdf p. 7].")
+    assert "Sources" in sources
+    assert "[rules.pdf p. 7]" in sources
+    assert components.chat_sources_html("No citation.") == ""
+    assert "Searching the rulebook…" in components.chat_status_html()
 
 
 def test_error_html_escapes_message() -> None:
@@ -186,7 +322,7 @@ def test_clip_meta_html_escapes_name_and_shows_details() -> None:
     assert "5.0 MB" in rendered
 
 
-def test_report_html_includes_verdict_reason_citations_and_frames() -> None:
+def test_report_html_uses_light_editorial_theme_and_includes_content() -> None:
     frames = (
         ClipEvidenceFrame(timestamp=0.0, data_url="data:image/jpeg;base64,aaa"),
         ClipEvidenceFrame(timestamp=1.25, data_url="data:image/jpeg;base64,bbb"),
@@ -202,13 +338,17 @@ def test_report_html_includes_verdict_reason_citations_and_frames() -> None:
 
     assert report.startswith("<!doctype html>")
     assert "rule-proof NFL review — clip1.mp4" in report
+    assert "--canvas: #F7F5EF" in report
+    assert "--ink: #161616" in report
+    assert "gradient" not in report
     assert "Was there a foul?" in report
     assert "Penalty" in report
     assert "Reasoning" in report
     assert "Contact to the head" in report
     assert "rules.pdf p. 12" in report
     assert '<span class="rp-citation">[rules.pdf p. 12]</span>' in report
-    assert "color: #f2e3b7" in report
+    assert "rp-verdict--penalty" in report
+    assert "rp-verdict--no-penalty" in report
     assert "Evidence" in report
     assert "data:image/jpeg;base64,aaa" in report
     assert "data:image/jpeg;base64,bbb" in report
@@ -289,7 +429,44 @@ def test_run_review_returns_backend_frames(
     assert outcome.end_seconds == 9.0
 
 
-def test_app_enforces_max_action_window(
+def test_landing_renders_brand_cards_and_no_mode_controls() -> None:
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+
+    assert not at.exception
+    labels = [button.label for button in at.button]
+    assert "rule-proof" in labels
+    assert "Clip Review" in labels
+    assert "Rule Expert" in labels
+    assert "All modes" not in labels
+    html = _html_text(at)
+    assert "NFL rulebook review" in html
+    assert "Check the call against the rulebook." in html
+    assert "2026 NFL Rulebook" in html
+    assert "Grounded in the 2026 NFL Rulebook" in html
+    assert "rp-mode-card" in html
+    assert len(at.pills) == 0
+    assert len(at.chat_input) == 0
+    assert len(at.file_uploader) == 0
+
+
+def test_clip_mode_starts_with_stepper_and_disabled_continue() -> None:
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _open_clip_mode(at.run())
+
+    assert not at.exception
+    assert at.session_state["view"] == "clip"
+    assert at.session_state["wizard_step"] == 1
+    labels = [button.label for button in at.button]
+    assert "All modes" in labels
+    assert "Continue" in labels
+    assert _button(at, "Continue").disabled
+    assert len(at.file_uploader) == 1
+    html = _html_text(at)
+    assert "rp-stepper" in html
+    assert 'aria-current="step"' in html
+
+
+def test_app_enforces_max_action_window_and_preview_summary(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -297,84 +474,269 @@ def test_app_enforces_max_action_window(
     clip.write_bytes(b"video")
     monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _open_clip_mode(at.run())
     at.session_state["current_clip"] = clip
     at.run()
 
     assert not at.exception
     assert len(at.slider) == 1
     assert at.slider[0].value == (0.0, 15.0)
-    review_button = next(button for button in at.button if button.label == "Review clip")
-    assert not review_button.disabled
+    assert "0.0s – 15.0s · 15.0s of 30s" in _html_text(at)
+    assert not _button(at, "Continue").disabled
 
     at.slider[0].set_value((5.0, 25.0)).run()
 
-    review_button = next(button for button in at.button if button.label == "Review clip")
-    assert review_button.disabled
-    assert any("Action window too long" in html.value for html in at.html)
+    assert _button(at, "Continue").disabled
+    assert "Action window too long" in _html_text(at)
 
     at.slider[0].set_value((15.0, 15.0)).run()
 
-    review_button = next(button for button in at.button if button.label == "Review clip")
-    assert not review_button.disabled
+    assert not _button(at, "Continue").disabled
+
+    at.slider[0].set_value((4.0, 9.0)).run()
+    _button(at, "First 15s").click().run()
+    assert at.slider[0].value == (0.0, 15.0)
 
 
-def test_app_renders_landing_state_with_review_disabled_until_ready() -> None:
-    at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+def test_uploaded_clip_saves_on_continue_and_keeps_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved = tmp_path / "clip.mp4"
+    monkeypatch.setattr(runtime, "probe_uploaded_duration", lambda data, suffix: 20.0)
+
+    def fake_save(name: str, data: bytes, retrieval: object, review_id: str) -> Path:
+        assert name == "clip.mp4"
+        assert retrieval is not None
+        assert review_id
+        saved.write_bytes(data)
+        return saved
+
+    monkeypatch.setattr(runtime, "save_uploaded_clip", fake_save)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _open_clip_mode(at.run())
+    at.file_uploader[0].upload("clip.mp4", b"video").run()
 
     assert not at.exception
+    html = _html_text(at)
+    assert "clip.mp4" in html
+    assert "MP4" in html
+    assert "5 B" in html
+    assert "0.0s – 15.0s · 15.0s of 20s" in html
+    assert not _button(at, "Continue").disabled
+
+    _button(at, "Continue").click().run()
+
+    assert at.session_state["current_clip"] == saved
+    assert at.session_state["wizard_step"] == 2
+    assert at.session_state["wizard_window"] == (0.0, 15.0)
+    assert saved.read_bytes() == b"video"
+    assert "clip.mp4" in _html_text(at)
+
+
+def test_wizard_question_presets_custom_text_summary_and_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _goto_question_step(at, clip)
+
+    assert not at.exception
+    assert [pill.label for pill in at.pills] == list(PRESET_QUESTION_GROUPS)
     assert at.pills[0].value == DEFAULT_QUESTION
-    assert at.pills[0].label == "Preset questions"
-    assert len(at.text_area) == 0
-    assert not at.file_uploader[0].accept_multiple_files
-    assert at.button[0].label == "Review clip"
-    assert at.button[0].disabled
+    html = _html_text(at)
+    assert "clip.mp4" in html
+    assert "0.0s – 15.0s · 15.0s of 30s" in html
+    assert DEFAULT_QUESTION in html
 
-    at.run()
+    scoring = next(pill for pill in at.pills if pill.label == "Scoring")
+    scoring.set_value("Is this a touchdown?").run()
+    assert at.session_state["review_question"] == "Is this a touchdown?"
+    assert next(pill for pill in at.pills if pill.label == "Penalty").value is None
+    assert "Is this a touchdown?" in _html_text(at)
+
+    at.text_input[0].set_value("Was the receiver inbounds?").run()
+    assert at.session_state["review_question"] == "Was the receiver inbounds?"
+    assert at.session_state["review_custom_question"] == "Was the receiver inbounds?"
+    assert "Was the receiver inbounds?" in _html_text(at)
+
+    _button(at, "Back").click().run()
+    assert at.session_state["wizard_step"] == 1
+    assert not _button(at, "Continue").disabled
+
+
+def test_review_success_shows_result_and_actions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
+    calls: list[tuple[str, float, float | None]] = []
+
+    def fake_run_review(
+        question: str,
+        clip_path: Path,
+        *,
+        agentos: object,
+        start_seconds: float = 0.0,
+        end_seconds: float | None = None,
+    ) -> runtime.ReviewOutcome:
+        assert agentos is not None
+        calls.append((question, start_seconds, end_seconds))
+        return _outcome(
+            question,
+            clip_path,
+            start_seconds=start_seconds,
+            end_seconds=end_seconds,
+        )
+
+    monkeypatch.setattr(runtime, "run_review", fake_run_review)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _goto_question_step(at, clip)
+    at.text_input[0].set_value("Was it a catch?").run()
+    _button(at, "Review clip").click().run()
+
     assert not at.exception
-    assert at.button[0].disabled
+    assert at.session_state["wizard_step"] == 4
+    assert calls == [("Was it a catch?", 0.0, 15.0)]
+    labels = [button.label for button in at.button]
+    assert "Edit question" in labels
+    assert "New review" in labels
+    assert len(at.get("download_button")) == 1
+    html = _html_text(at)
+    assert "rp-verdict--catch" in html
+    assert "Catch" in html
+    assert "Was it a catch?" in html
+    assert "clip.mp4 · 0.0s – 15.0s · 15.0s of 30s" in html
+    assert '<span class="rp-citation">[2026 NFL Rulebook p. 31]</span>' in html
+    assert "Cited pages" in html
+    assert "1.25s" in html
+
+    _button(at, "Edit question").click().run()
+
+    assert not at.exception
+    assert at.session_state["wizard_step"] == 2
+    assert "review_result" not in at.session_state
+    assert at.session_state["current_clip"] == clip
+    assert at.session_state["wizard_window"] == (0.0, 15.0)
+    assert at.text_input[0].value == "Was it a catch?"
+    assert "Was it a catch?" in _html_text(at)
+    assert not _button(at, "Review clip").disabled
+
+    _button(at, "Review clip").click().run()
+    _button(at, "New review").click().run()
+
+    assert at.session_state["wizard_step"] == 1
+    assert "current_clip" not in at.session_state
+    assert "review_result" not in at.session_state
+    assert at.session_state["review_question"] == DEFAULT_QUESTION
+    assert _button(at, "Continue").disabled
 
 
-def test_pending_review_shows_only_loader(tmp_path: Path) -> None:
+def test_review_error_returns_to_question_step_with_inputs_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
+
+    def failing_review(*args: object, **kwargs: object) -> runtime.ReviewOutcome:
+        raise runtime.AgentOSError("Could not reach AgentOS")
+
+    monkeypatch.setattr(runtime, "run_review", failing_review)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    _goto_question_step(at, clip)
+    at.text_input[0].set_value("Was it a catch?").run()
+    _button(at, "Review clip").click().run()
+
+    assert not at.exception
+    assert at.session_state["wizard_step"] == 2
+    assert "pending_review" not in at.session_state
+    assert at.text_input[0].value == "Was it a catch?"
+    assert at.session_state["current_clip"] == clip
+    assert at.session_state["wizard_window"] == (0.0, 15.0)
+    html = _html_text(at)
+    assert "Review service offline" in html
+    assert "rp-callout--error" in html
+    assert "Was it a catch?" in html
+    assert not _button(at, "Review clip").disabled
+
+
+def test_pending_review_shows_status_without_form_controls(tmp_path: Path) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"video")
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
+    at.session_state["view"] = "clip"
+    at.session_state["wizard_step"] = 3
     at.session_state["current_clip"] = clip
+    at.session_state["wizard_window"] = (0.0, 10.0)
+    at.session_state["wizard_duration"] = 30.0
     at.session_state["pending_review"] = runtime.PendingReview(
         question=DEFAULT_QUESTION,
         clip_path=clip,
+        start_seconds=0.0,
+        end_seconds=10.0,
     )
     at.session_state["review_running"] = True
     at.run()
 
     assert not at.exception
-    assert len(at.button) == 0
     assert len(at.pills) == 0
     assert len(at.file_uploader) == 0
+    assert len(at.chat_input) == 0
+    labels = [button.label for button in at.button]
+    assert "Continue" not in labels
+    assert "Review clip" not in labels
+    html = _html_text(at)
+    assert "Reviewing the clip" in html
+    assert "Sampling frames" in html
+    assert "Observing clip" in html
+    assert "Retrieving rules" in html
+    assert "Deciding verdict" in html
+    assert "0s elapsed" in html
+    assert "rp-loading__bar" not in html
 
 
-def test_results_new_report_resets_review_state(tmp_path: Path) -> None:
+def test_landing_preserves_clip_and_rule_expert_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     clip = tmp_path / "clip.mp4"
     clip.write_bytes(b"video")
-    outcome = runtime.ReviewOutcome(
-        verdict=ClipVerdict(verdict="Penalty", reason="Contact [rules.pdf p. 12]."),
-        question="Was it a catch?",
-        clip_path=clip,
-        frames=(ClipEvidenceFrame(timestamp=0.5, data_url="data:image/jpeg;base64,abc"),),
+    monkeypatch.setattr(runtime, "probe_clip_duration", lambda path: 30.0)
+    monkeypatch.setattr(
+        runtime,
+        "request_rule_expert",
+        lambda question, session_id, agentos: "Control [rules.pdf p. 7].",
     )
     at = AppTest.from_file(str(APP_PATH), default_timeout=30)
-    at.session_state["review_result"] = outcome
-    at.session_state["current_clip"] = clip
-    at.run()
+    _goto_question_step(at, clip)
+    at.text_input[0].set_value("Keep this question").run()
+    _button(at, "All modes").click().run()
 
-    assert [button.label for button in at.button] == ["New report"]
+    assert at.session_state["view"] == "landing"
+    _open_clip_mode(at)
+    assert at.session_state["wizard_step"] == 2
+    assert at.text_input[0].value == "Keep this question"
 
-    at.button[0].click().run()
-    assert "current_clip" not in at.session_state
-    assert at.pills[0].value == DEFAULT_QUESTION
-    assert [button.label for button in at.button] == ["Review clip"]
+    _button(at, "All modes").click().run()
+    _button(at, "Rule Expert").click().run()
+    at.chat_input[0].set_value("What makes a catch complete?").run()
+    assert len(at.session_state["rule_expert_messages"]) == 2
+    _button(at, "All modes").click().run()
+    _button(at, "Rule Expert").click().run()
+
+    assert at.session_state["view"] == "rule_expert"
+    assert len(at.session_state["rule_expert_messages"]) == 2
+    assert not at.exception
 
 
-def test_app_switches_to_rule_expert_chat_and_new_chat_clears_it(
+def test_rule_expert_chat_flow_markdown_sources_and_new_chat(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, str, object]] = []
@@ -385,13 +747,19 @@ def test_app_switches_to_rule_expert_chat_and_new_chat_clears_it(
 
     monkeypatch.setattr(runtime, "request_rule_expert", fake_request)
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
-
-    at.segmented_control[0].set_value("Rule expert").run()
+    _button(at, "Rule Expert").click().run()
 
     assert not at.exception
-    assert any("Ask the rulebook" in html.value for html in at.html)
+    assert at.session_state["view"] == "rule_expert"
+    labels = [button.label for button in at.button]
+    assert "New chat" in labels
+    for suggestion in RULE_EXPERT_SUGGESTIONS:
+        assert suggestion in labels
+    html = _html_text(at)
+    assert "Ask the rulebook" in html
+    assert "Rule Expert" in html
     assert len(at.chat_input) == 1
-    assert any(button.label == "New chat" for button in at.button)
+    assert at.chat_input[0].placeholder == "Ask about an NFL rule…"
 
     session_id = at.session_state["rule_expert_session"]
     at.chat_input[0].set_value("What makes a catch complete?").run()
@@ -399,23 +767,93 @@ def test_app_switches_to_rule_expert_chat_and_new_chat_clears_it(
     assert not at.exception
     assert calls[0][0] == "What makes a catch complete?"
     assert calls[0][1] == session_id
-    assert len(at.session_state["rule_expert_messages"]) == 2
-    assert any("A catch requires control" in html.value for html in at.html)
+    messages = at.session_state["rule_expert_messages"]
+    assert len(messages) == 2
+    markdown = "\n".join(item.value for item in at.markdown)
+    assert '<span class="rp-citation">[2026 NFL Rulebook p. 31]</span>' in markdown
+    html = _html_text(at)
+    assert "A catch requires control" in markdown
+    assert "Sources" in html
+    assert "[2026 NFL Rulebook p. 31]" in html
+    assert "rp-chat-role--user" in html
+    assert "rp-chat-role--assistant" in html
 
-    new_chat = next(button for button in at.button if button.label == "New chat")
-    new_chat.click().run()
+    _button(at, "New chat").click().run()
 
     assert not at.exception
     assert at.session_state["rule_expert_messages"] == []
     assert at.session_state["rule_expert_session"] != session_id
+    assert "Ask the rulebook" in _html_text(at)
 
 
-def test_preset_pills_cover_common_questions_without_free_text() -> None:
-    assert "Is this a touchdown?" in PRESET_QUESTIONS
+def test_rule_expert_failure_keeps_message_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts: list[str] = []
 
+    def flaky_request(question: str, session_id: str, agentos: object) -> str:
+        attempts.append(question)
+        if len(attempts) == 1:
+            raise runtime.AgentOSError("Could not reach AgentOS")
+        return "Pass interference requires [rules.pdf pp. 8-9]."
+
+    monkeypatch.setattr(runtime, "request_rule_expert", flaky_request)
     at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    _button(at, "Rule Expert").click().run()
+    session_id = at.session_state["rule_expert_session"]
+    at.chat_input[0].set_value("When is pass interference called?").run()
 
-    at.pills[0].set_value("Was it a hip-drop tackle?").run()
-    assert at.pills[0].value == "Was it a hip-drop tackle?"
-    assert len(at.text_area) == 0
     assert not at.exception
+    messages = at.session_state["rule_expert_messages"]
+    assert len(messages) == 1
+    assert messages[0]["role"] == "user"
+    assert messages[0]["content"] == "When is pass interference called?"
+    assert messages[0]["error"]["title"] == "Rule expert offline"
+    assert "Rule expert offline" in _html_text(at)
+    assert "Retry" in [button.label for button in at.button]
+
+    _button(at, "Retry").click().run()
+
+    assert not at.exception
+    messages = at.session_state["rule_expert_messages"]
+    assert len(messages) == 2
+    assert messages[0]["role"] == "user"
+    assert "error" not in messages[0]
+    assert messages[1]["role"] == "assistant"
+    assert at.session_state["rule_expert_session"] == session_id
+    assert attempts == ["When is pass interference called?", "When is pass interference called?"]
+    assert '<span class="rp-citation">[rules.pdf pp. 8-9]</span>' in "\n".join(
+        item.value for item in at.markdown
+    )
+
+
+def test_rule_expert_starter_chip_sends_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def fake_request(question: str, session_id: str, agentos: object) -> str:
+        calls.append(question)
+        return "Answer."
+
+    monkeypatch.setattr(runtime, "request_rule_expert", fake_request)
+    at = AppTest.from_file(str(APP_PATH), default_timeout=30).run()
+    _button(at, "Rule Expert").click().run()
+    suggestion = RULE_EXPERT_SUGGESTIONS[0]
+    _button(at, suggestion).click().run()
+
+    assert not at.exception
+    assert calls == [suggestion]
+    assert len(at.session_state["rule_expert_messages"]) == 2
+
+
+def test_preset_question_groups_cover_common_questions() -> None:
+    assert "Is this a touchdown?" in PRESET_QUESTIONS
+    assert list(PRESET_QUESTION_GROUPS) == [
+        "Penalty",
+        "Scoring",
+        "Catch",
+        "Fumble",
+        "First down",
+    ]
+    assert PRESET_QUESTIONS[0] == DEFAULT_QUESTION

@@ -1,14 +1,20 @@
-PRESET_QUESTIONS: tuple[str, ...] = (
-    "Should there have been a penalty?",
-    "Is this a touchdown?",
-    "Was it a catch?",
-    "Was it a fumble?",
-    "Did they get the first down?",
-    "What penalty applies?",
-    "Was it a hip-drop tackle?",
-    "Was there forcible contact to the head or neck?",
-    "Was it roughing the passer?",
-    "Was it a hit on a defenseless player?",
+PRESET_QUESTION_GROUPS: dict[str, tuple[str, ...]] = {
+    "Penalty": (
+        "Should there have been a penalty?",
+        "What penalty applies?",
+        "Was it a hip-drop tackle?",
+        "Was there forcible contact to the head or neck?",
+        "Was it roughing the passer?",
+        "Was it a hit on a defenseless player?",
+    ),
+    "Scoring": ("Is this a touchdown?",),
+    "Catch": ("Was it a catch?",),
+    "Fumble": ("Was it a fumble?",),
+    "First down": ("Did they get the first down?",),
+}
+
+PRESET_QUESTIONS: tuple[str, ...] = tuple(
+    question for questions in PRESET_QUESTION_GROUPS.values() for question in questions
 )
 
 DEFAULT_QUESTION = PRESET_QUESTIONS[0]
