@@ -1,6 +1,5 @@
 import json
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -12,8 +11,6 @@ from pydantic import ValidationError
 from rule_proof.agents.models import ClipEvidenceFrame, ClipReviewResult, ClipVerdict
 from rule_proof.settings import AgentOSSettings, RetrievalSettings, Settings
 from rule_proof.ui.presets import VIDEO_EXTENSIONS, VIDEO_MIME_TYPES
-
-ProgressCallback = Callable[[str], None]
 
 _UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -113,11 +110,6 @@ def save_uploaded_clip(
     return target
 
 
-def _notify(on_progress: ProgressCallback | None, message: str) -> None:
-    if on_progress is not None:
-        on_progress(message)
-
-
 def _error_detail(response: httpx.Response) -> str:
     try:
         payload = response.json()
@@ -152,7 +144,7 @@ def request_review(
         "question": question,
         "clip_path": str(clip_path.resolve()),
     }
-    url = f"{agentos.base_url.rstrip('/')}/workflows/clip-review/runs"
+    url = f"{agentos.base_url}/workflows/clip-review/runs"
     try:
         response = httpx.post(
             url,
@@ -185,7 +177,6 @@ def run_review(
     clip_path: Path,
     *,
     agentos: AgentOSSettings,
-    on_progress: ProgressCallback | None = None,
 ) -> ReviewOutcome:
     """Run the AgentOS workflow and package its returned evidence for the UI.
 
@@ -193,14 +184,11 @@ def run_review(
         question: User question about the clip.
         clip_path: Clip to analyze.
         agentos: AgentOS endpoint and timeout settings.
-        on_progress: Optional callback receiving human-readable progress messages.
 
     Returns:
         Review outcome with verdict and sampled evidence frames.
     """
-    _notify(on_progress, "Sending the clip for review...")
     result = request_review(question, clip_path, agentos)
-    _notify(on_progress, "Preparing the evidence frames...")
     return ReviewOutcome(
         verdict=result.verdict,
         question=question,

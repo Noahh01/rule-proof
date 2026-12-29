@@ -91,7 +91,8 @@ The UI lets you upload an MP4, MOV, or WebM clip, pick a preset question, and
 review the cited verdict, sampled evidence frames, and reasoning. It saves the
 upload and sends the question and clip path to the AgentOS `clip-review`
 workflow, which extracts frames and returns evidence previews. Set
-`AGENTOS_BASE_URL` if the API is not at `http://127.0.0.1:7777`.
+`AGENTOS_HOST` and `AGENTOS_PORT` if the API is not at
+`http://127.0.0.1:7777`.
 
 ## Evaluate retrieval
 

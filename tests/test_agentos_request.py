@@ -39,7 +39,8 @@ def test_request_review_posts_clip_path_to_clip_review_workflow(
     monkeypatch.setattr(runtime.httpx, "post", fake_post)
     agentos = AgentOSSettings(
         _env_file=None,
-        base_url="http://localhost:7777/",
+        host="localhost",
+        port=7777,
         timeout_seconds=30.0,
     )
 
@@ -59,6 +60,12 @@ def test_request_review_posts_clip_path_to_clip_review_workflow(
         "question": "Was there a penalty?",
         "clip_path": str(clip_path.resolve()),
     }
+
+
+def test_agentos_base_url_derives_from_host_and_port() -> None:
+    settings = AgentOSSettings(_env_file=None, host="localhost", port=8888)
+
+    assert settings.base_url == "http://localhost:8888"
 
 
 def test_request_review_reports_agentos_http_error(

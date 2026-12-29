@@ -139,7 +139,6 @@ class AgentOSSettings(_EnvSettings):
     """AgentOS API connection and server configuration.
 
     Attributes:
-        base_url: Base URL of the local AgentOS API.
         timeout_seconds: Maximum seconds to wait for a workflow run.
         host: Host interface for the local AgentOS server.
         port: Port for the local AgentOS server.
@@ -147,10 +146,14 @@ class AgentOSSettings(_EnvSettings):
 
     model_config = SettingsConfigDict(env_prefix="AGENTOS_")
 
-    base_url: str = "http://127.0.0.1:7777"
     timeout_seconds: float = Field(default=180.0, gt=0)
     host: str = "127.0.0.1"
     port: int = Field(default=7777, gt=0, le=65535)
+
+    @property
+    def base_url(self) -> str:
+        """Return the base URL used to call the AgentOS API."""
+        return f"http://{self.host}:{self.port}"
 
 
 class Settings(BaseSettings):

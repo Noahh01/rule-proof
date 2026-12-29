@@ -241,7 +241,7 @@ def test_save_uploaded_clip_rejects_bad_input(tmp_path: Path) -> None:
         runtime.save_uploaded_clip("clip.mp4", b"", settings.retrieval, "review-1")
 
 
-def test_run_review_reports_progress_and_returns_backend_frames(
+def test_run_review_returns_backend_frames(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -264,17 +264,14 @@ def test_run_review_reports_progress_and_returns_backend_frames(
         return result
 
     monkeypatch.setattr(runtime, "request_review", fake_request)
-    progress: list[str] = []
 
     outcome = runtime.run_review(
         "Was there a foul?",
         clip_path,
         agentos=settings.agentos,
-        on_progress=progress.append,
     )
 
     assert calls == [("Was there a foul?", clip_path, settings.agentos)]
-    assert len(progress) == 2
     assert outcome.verdict == result.verdict
     assert outcome.question == "Was there a foul?"
     assert outcome.clip_path == clip_path
