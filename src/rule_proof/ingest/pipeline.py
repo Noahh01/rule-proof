@@ -7,7 +7,7 @@ from uuid import uuid4
 import lancedb
 
 from rule_proof.ingest.chunking import build_chunker, chunk_pages
-from rule_proof.ingest.pdf import extract_pages
+from rule_proof.ingest.pdf import extract_pages, filter_rule_pages
 from rule_proof.retrieval.embeddings import Embedder
 from rule_proof.services.storage import (
     DOCUMENTS_TABLE,
@@ -46,7 +46,7 @@ def ingest_pdf(
     Raises:
         ValueError: If no text can be extracted from the PDF.
     """
-    pages = extract_pages(pdf_path)
+    pages = filter_rule_pages(extract_pages(pdf_path))
     embedder = Embedder.load(retrieval.embedding_model)
     chunker = build_chunker(
         embedder.model.tokenizer,

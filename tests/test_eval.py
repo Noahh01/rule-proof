@@ -20,7 +20,7 @@ from rule_proof.services.storage import (
     write_chunks,
     write_documents,
 )
-from rule_proof.settings import EvalSettings, RetrievalSettings
+from rule_proof.settings import RetrievalSettings
 
 
 def _hit(
@@ -174,7 +174,7 @@ def test_eval_case_rejects_nonpositive_pages() -> None:
 
 
 def test_default_eval_dataset_is_valid() -> None:
-    path = Path(__file__).resolve().parents[1] / EvalSettings(_env_file=None).path
+    path = Path(__file__).resolve().parents[1] / "evals" / "nfl_rulebook.yaml"
 
     cases = load_eval_cases(path)
 

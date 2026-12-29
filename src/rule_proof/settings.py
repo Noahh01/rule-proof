@@ -136,24 +136,8 @@ class IngestSettings(_EnvSettings):
     model_config = SettingsConfigDict(env_prefix="INGEST_")
 
     chunk_size: int = Field(default=512, gt=0)
-    pdf_path: Path = Field(default=Path("data/rulebooks/2026-NFL-Rulebook-Text.pdf"))
+    pdf_path: Path = Field(default=Path("data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf"))
     title: str = "2026 NFL Rulebook"
-
-
-class EvalSettings(_EnvSettings):
-    """Retrieval evaluation configuration.
-
-    Attributes:
-        path: YAML path for the labeled evaluation dataset.
-        bootstrap_resamples: Number of bootstrap resamples for the nDCG CI.
-        bootstrap_seed: Seed for deterministic bootstrap resampling.
-    """
-
-    model_config = SettingsConfigDict(env_prefix="EVAL_")
-
-    path: Path = Field(default=Path("evals/nfl_rulebook.yaml"))
-    bootstrap_resamples: int = Field(default=1000, gt=0)
-    bootstrap_seed: int = 0
 
 
 class AgentOSSettings(_EnvSettings):
@@ -185,7 +169,6 @@ class Settings(BaseSettings):
         retrieval: Retrieval and local store settings.
         video: Video frame extraction settings.
         ingest: PDF ingestion settings.
-        eval: Retrieval evaluation settings.
         agentos: AgentOS API connection settings.
     """
 
@@ -195,5 +178,4 @@ class Settings(BaseSettings):
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     video: VideoSettings = Field(default_factory=VideoSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)
-    eval: EvalSettings = Field(default_factory=EvalSettings)
     agentos: AgentOSSettings = Field(default_factory=AgentOSSettings)
