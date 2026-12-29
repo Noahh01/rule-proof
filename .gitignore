@@ -1,6 +1,9 @@
 # Local data: LanceDB files, clips, and source PDFs never belong in git
 /data/
 *.pdf
+*.mp4
+*.mov
+*.webm
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -155,6 +158,8 @@ activemq-data/
 
 # Environments
 .env
+.env.*
+!.env.example
 .envrc
 .venv
 env/

@@ -263,21 +263,6 @@ uv run pytest
 Please do not commit `*.pdf`, video clips, `.env`, credentials, or local files
 under `data/`.
 
-## Project layout
-
-| Path | Purpose |
-|---|---|
-| `config.yaml` | Shipped defaults for models, retrieval, video, ingest, and backend |
-| `src/rule_proof/settings.py` | Pydantic settings loaded from `config.yaml`, `.env`, and environment |
-| `src/rule_proof/ingest/` | PDF extraction and token-budgeted chunking |
-| `src/rule_proof/retrieval/` | Hybrid search, reranking, neighbors, and eval |
-| `src/rule_proof/services/` | LanceDB storage, LLM models, and video frame sampling |
-| `src/rule_proof/agents/` | Agno clip agents and the rule-expert chat agent |
-| `src/rule_proof/workflows/clip_review.py` | End-to-end clip-review workflow |
-| `src/rule_proof/main.py` | Entry point: ingest rulebook, serve AgentOS API, launch UI |
-| `src/rule_proof/ui/` | Streamlit interface |
-| `evals/nfl_rulebook.yaml` | Labeled NFL retrieval evaluation cases |
-
 ---
 
 ## License
