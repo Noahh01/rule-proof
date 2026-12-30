@@ -293,7 +293,6 @@ def test_long_clip_slider_starts_at_first_15_seconds(
 def test_review_success_edit_question_back_and_new_review(
     page: Page,
     sample_clip: Path,
-    fake_agentos: FakeAgentOS,
 ) -> None:
     _open_question_step(page, sample_clip)
     _button(page, "Review clip").click()
@@ -371,10 +370,7 @@ def test_chat_error_stays_on_chat_and_retries(
     page.get_by_text("A catch requires control").wait_for()
 
 
-def test_new_chat_clears_conversation_and_landing_preserves_chat(
-    page: Page,
-    fake_agentos: FakeAgentOS,
-) -> None:
+def test_new_chat_clears_conversation_and_landing_preserves_chat(page: Page) -> None:
     _button(page, "Ask the rulebook").click()
     page.get_by_placeholder("Ask about an NFL rule…").fill("What makes a catch complete?")
     page.get_by_placeholder("Ask about an NFL rule…").press("Enter")
