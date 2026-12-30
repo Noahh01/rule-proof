@@ -170,10 +170,8 @@ Shared LLM settings:
 | YAML key | Env override | Purpose |
 |---|---|---|
 | — | `LLM_API_KEY` | OpenRouter API key (required) |
-| `timeout_seconds` | `LLM_TIMEOUT_SECONDS` | Per-request LLM timeout |
-| `retries` | `LLM_RETRIES` | Retries after retryable provider errors |
-| `delay_between_retries` | `LLM_DELAY_BETWEEN_RETRIES` | Base delay between retries |
-| `exponential_backoff` | `LLM_EXPONENTIAL_BACKOFF` | Double retry delay each attempt |
+
+Each agent block also accepts `timeout_seconds`. Retries are disabled: each agent call makes one attempt.
 
 ### Retrieval (`retrieval:` / `RETRIEVAL_*`)
 

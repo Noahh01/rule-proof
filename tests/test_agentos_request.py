@@ -136,7 +136,7 @@ def test_request_rule_expert_posts_message_and_session(
             "session_id": "session-123",
             "stream": "false",
         },
-        "timeout": 180.0,
+        "timeout": 240.0,
     }
 
 

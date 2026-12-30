@@ -90,6 +90,7 @@ class ClipReviewService:
             models.build(
                 observer.model,
                 temperature=observer.temperature,
+                timeout_seconds=observer.timeout_seconds,
                 reasoning=observer.reasoning,
             )
         )
@@ -97,6 +98,7 @@ class ClipReviewService:
             models.build(
                 query_planner.model,
                 temperature=query_planner.temperature,
+                timeout_seconds=query_planner.timeout_seconds,
                 reasoning=query_planner.reasoning,
             )
         )
@@ -104,6 +106,7 @@ class ClipReviewService:
             models.build(
                 verdict.model,
                 temperature=verdict.temperature,
+                timeout_seconds=verdict.timeout_seconds,
                 reasoning=verdict.reasoning,
             )
         )

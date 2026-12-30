@@ -27,6 +27,7 @@ def _build_rule_agent(settings: Settings, retrieval: RetrievalService) -> Agent:
     model = ChatModelService(settings.llm).build(
         expert.model,
         temperature=expert.temperature,
+        timeout_seconds=expert.timeout_seconds,
         reasoning=expert.reasoning,
     )
     return build_rule_expert_agent(

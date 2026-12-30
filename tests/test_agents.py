@@ -216,37 +216,22 @@ def test_build_clip_verdict_prompt_requires_context() -> None:
 def test_chat_model_service_uses_settings_and_sampling() -> None:
     settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
 
-    model = ChatModelService(settings).build("z-ai/glm-5.3-flash", temperature=0.2)
+    model = ChatModelService(settings).build(
+        "z-ai/glm-5.3-flash", temperature=0.2, timeout_seconds=60
+    )
 
     assert model.id == "z-ai/glm-5.3-flash"
     assert model.base_url == "https://openrouter.ai/api/v1"
     assert model.temperature == 0.2
-    assert model.timeout == 120.0
-    assert model.retries == 2
-    assert model.delay_between_retries == 1.0
-    assert model.exponential_backoff is True
-
-
-def test_chat_model_service_applies_retry_settings() -> None:
-    settings = LLMSettings(
-        _env_file=None,
-        api_key=SecretStr("key"),
-        retries=4,
-        delay_between_retries=0.5,
-        exponential_backoff=False,
-    )
-
-    model = ChatModelService(settings).build("test/model", temperature=0.2)
-
-    assert model.retries == 4
-    assert model.delay_between_retries == 0.5
-    assert model.exponential_backoff is False
+    assert model.timeout == 60.0
+    assert model.retries == 0
+    assert model.max_retries == 0
 
 
 def test_chat_model_service_applies_temperature_override() -> None:
     settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
 
-    model = ChatModelService(settings).build("test/model", temperature=0.6)
+    model = ChatModelService(settings).build("test/model", temperature=0.6, timeout_seconds=60)
 
     assert model.temperature == 0.6
 
@@ -258,10 +243,10 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.clip_query_planner.temperature == 0.3
     assert settings.clip_verdict.temperature == 0.2
     assert settings.clip_verdict.reasoning == "default"
-    assert settings.timeout_seconds == 120.0
-    assert settings.retries == 2
-    assert settings.delay_between_retries == 1.0
-    assert settings.exponential_backoff is True
+    assert settings.clip_observer.timeout_seconds == 90.0
+    assert settings.clip_query_planner.timeout_seconds == 60.0
+    assert settings.clip_verdict.timeout_seconds == 60.0
+    assert settings.rule_expert.timeout_seconds == 60.0
 
 
 def test_chat_model_service_configures_verdict_reasoning() -> None:
@@ -271,6 +256,7 @@ def test_chat_model_service_configures_verdict_reasoning() -> None:
     model = ChatModelService(settings).build(
         verdict.model,
         temperature=verdict.temperature,
+        timeout_seconds=verdict.timeout_seconds,
         reasoning=verdict.reasoning,
     )
 
@@ -281,9 +267,9 @@ def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
     settings = LLMSettings(_env_file=None, api_key=SecretStr("shared-key"))
     service = ChatModelService(settings)
 
-    first = service.build("test/shared-model", temperature=0.2)
-    second = service.build("test/shared-model", temperature=0.2)
-    warmer = service.build("test/shared-model", temperature=0.8)
+    first = service.build("test/shared-model", temperature=0.2, timeout_seconds=60)
+    second = service.build("test/shared-model", temperature=0.2, timeout_seconds=60)
+    warmer = service.build("test/shared-model", temperature=0.8, timeout_seconds=60)
 
     assert first is second
     assert warmer is not first
@@ -315,7 +301,7 @@ def test_chat_model_service_requires_api_key() -> None:
 
 def test_agent_model_settings_requires_model() -> None:
     with pytest.raises(ValidationError, match="model must not be empty"):
-        AgentModelSettings(model="", temperature=0.2)
+        AgentModelSettings(model="", temperature=0.2, timeout_seconds=60)
 
 
 def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
@@ -333,6 +319,18 @@ def test_merge_query_hits_keeps_same_chunk_id_from_different_documents() -> None
     assert [(hit.doc_id, hit.chunk_id) for hit in merged] == [("doc", 0), ("other", 0)]
 
 
+class _FakeEmbedder:
+    def __init__(self) -> None:
+        self.batches: list[list[str]] = []
+
+    def encode_query(self, text: str) -> list[float]:
+        raise AssertionError("retrieve should batch query embeddings")
+
+    def encode_queries(self, texts: list[str]) -> list[list[float]]:
+        self.batches.append(list(texts))
+        return [[0.0] for _ in texts]
+
+
 def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -344,6 +342,7 @@ def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
     def fake_search(
         self: RetrievalService,
         query: str,
+        vector: list[float],
         *,
         limit: int,
     ) -> list[SearchHit]:
@@ -368,17 +367,23 @@ def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
         expanded_calls.append([hit.chunk_id for hit in hits])
         return hits
 
-    monkeypatch.setattr(RetrievalService, "search", fake_search)
+    embedder = _FakeEmbedder()
+    monkeypatch.setattr(RetrievalService, "_search_with_vector", fake_search)
+    monkeypatch.setattr(RetrievalService, "_documents_map", lambda self: {})
     monkeypatch.setattr(
         RetrievalService,
         "rerank_for_all_queries",
         fake_rerank_for_all_queries,
     )
     monkeypatch.setattr("rule_proof.retrieval.service.expand_neighbors", fake_expand)
-    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
+    service = RetrievalService(
+        RetrievalSettings(_env_file=None, db_path=tmp_path),
+        embedder=embedder,  # type: ignore[arg-type]
+    )
 
     hits = service.retrieve(["query one", "query two"])
 
+    assert embedder.batches == [["query one", "query two"]]
     assert search_calls == [("query one", 20), ("query two", 20)]
     assert rerank_calls == [([1, 2], ["query one", "query two"], 5)]
     assert expanded_calls == [[1, 2]]
@@ -416,20 +421,25 @@ def test_retrieval_service_reranks_fused_pool_across_queries(
     def fake_search(
         self: RetrievalService,
         query: str,
+        vector: list[float],
         *,
         limit: int,
     ) -> list[SearchHit]:
         search_calls.append((query, limit))
         return responses[query]
 
-    monkeypatch.setattr(RetrievalService, "search", fake_search)
+    monkeypatch.setattr(RetrievalService, "_search_with_vector", fake_search)
     reranker = RecordingReranker()
     settings = RetrievalSettings(
         _env_file=None,
         db_path=tmp_path,
         neighbor_hits=0,
     )
-    service = RetrievalService(settings, reranker=reranker)  # type: ignore[arg-type]
+    service = RetrievalService(
+        settings,
+        embedder=_FakeEmbedder(),  # type: ignore[arg-type]
+        reranker=reranker,  # type: ignore[arg-type]
+    )
 
     hits = service.retrieve(["query one", "query two"])
 
@@ -446,8 +456,15 @@ def test_retrieval_service_raises_when_empty(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(RetrievalService, "search", lambda self, query, *, limit: [])
-    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
+    monkeypatch.setattr(
+        RetrievalService,
+        "_search_with_vector",
+        lambda self, query, vector, *, limit: [],
+    )
+    service = RetrievalService(
+        RetrievalSettings(_env_file=None, db_path=tmp_path),
+        embedder=_FakeEmbedder(),  # type: ignore[arg-type]
+    )
 
     with pytest.raises(NoRulebookResultsError):
         service.retrieve(["query"])
@@ -464,11 +481,16 @@ def test_review_clip_runs_agno_workflow_with_model_overrides(
         llm=LLMSettings(
             _env_file=None,
             api_key=SecretStr("key"),
-            clip_observer=AgentModelSettings(model="observer/model", temperature=0.2),
-            clip_query_planner=AgentModelSettings(model="query/model", temperature=0.3),
+            clip_observer=AgentModelSettings(
+                model="observer/model", temperature=0.2, timeout_seconds=60
+            ),
+            clip_query_planner=AgentModelSettings(
+                model="query/model", temperature=0.3, timeout_seconds=60
+            ),
             clip_verdict=AgentModelSettings(
                 model="verdict/model",
                 temperature=0.2,
+                timeout_seconds=60,
                 reasoning="medium",
             ),
         ),

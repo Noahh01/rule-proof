@@ -225,6 +225,7 @@ def _live_rule_expert_answer(settings: Settings) -> AnswerFn:
     model = models.build(
         settings.llm.rule_expert.model,
         temperature=settings.llm.rule_expert.temperature,
+        timeout_seconds=settings.llm.rule_expert.timeout_seconds,
         reasoning=settings.llm.rule_expert.reasoning,
     )
 

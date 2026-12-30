@@ -43,16 +43,18 @@ class _EnvSettings(BaseSettings):
 
 
 class AgentModelSettings(BaseModel):
-    """OpenRouter model and sampling settings for one agent.
+    """OpenRouter model, sampling, and timeout settings for one agent.
 
     Attributes:
         model: Model slug to request.
         temperature: Sampling temperature.
+        timeout_seconds: Timeout in seconds for each request.
         reasoning: OpenRouter reasoning mode; `default` sends no override.
     """
 
     model: str
     temperature: float = Field(ge=0)
+    timeout_seconds: float = Field(gt=0)
     reasoning: ReasoningMode = "default"
 
     @field_validator("model")
@@ -73,10 +75,6 @@ class LLMSettings(_EnvSettings):
         clip_query_planner: Model settings for the rule-query planner agent.
         clip_verdict: Model settings for the clip verdict agent.
         rule_expert: Model settings for the rule-expert chat agent.
-        timeout_seconds: Timeout in seconds for each LLM request.
-        retries: Number of Agno retries after retryable model provider errors.
-        delay_between_retries: Base delay in seconds between retries.
-        exponential_backoff: Whether retry delays double each attempt.
     """
 
     model_config = SettingsConfigDict(env_prefix="LLM_", env_nested_delimiter="__")
@@ -87,10 +85,6 @@ class LLMSettings(_EnvSettings):
     clip_query_planner: AgentModelSettings
     clip_verdict: AgentModelSettings
     rule_expert: AgentModelSettings
-    timeout_seconds: float = Field(gt=0)
-    retries: int = Field(ge=0)
-    delay_between_retries: float = Field(ge=0)
-    exponential_backoff: bool
 
     def require_api_key(self) -> str:
         """Return the configured API key.

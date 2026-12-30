@@ -23,13 +23,14 @@ class ChatModelService:
         """
         self._settings = settings
         self._api_key = settings.require_api_key()
-        self._models: dict[tuple[str, float, ReasoningMode], OpenRouter] = {}
+        self._models: dict[tuple[str, float, ReasoningMode, float], OpenRouter] = {}
 
     def build(
         self,
         model: str,
         *,
         temperature: float,
+        timeout_seconds: float,
         reasoning: ReasoningMode = "default",
     ) -> OpenRouter:
         """Return a cached Agno chat model for a model slug.
@@ -37,24 +38,23 @@ class ChatModelService:
         Args:
             model: Model slug to request.
             temperature: Sampling temperature.
+            timeout_seconds: Per-request timeout in seconds.
             reasoning: Optional OpenRouter reasoning mode override.
 
         Returns:
-            Configured Agno chat model shared per model, temperature, and reasoning.
+            Configured Agno chat model shared per model, settings, and reasoning.
         """
         resolved_model = model.strip()
-        key = (resolved_model, temperature, reasoning)
+        key = (resolved_model, temperature, reasoning, timeout_seconds)
         cached = self._models.get(key)
         if cached is None:
             cached = OpenRouter(
                 id=resolved_model,
                 api_key=self._api_key,
                 temperature=temperature,
-                timeout=self._settings.timeout_seconds,
+                timeout=timeout_seconds,
                 extra_body=_reasoning_extra_body(reasoning),
-                retries=self._settings.retries,
-                delay_between_retries=self._settings.delay_between_retries,
-                exponential_backoff=self._settings.exponential_backoff,
+                max_retries=0,
             )
             self._models[key] = cached
         return cached

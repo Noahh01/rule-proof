@@ -2,19 +2,19 @@ llm:
   clip_observer:
     model: qwen/qwen4-max
     temperature: 0.2
+    timeout_seconds: 90
   clip_query_planner:
     model: qwen/qwen4-35b-a3b
     temperature: 0.3
+    timeout_seconds: 60
   clip_verdict:
     model: qwen/qwen4-35b-a3b
     temperature: 0.2
+    timeout_seconds: 60
   rule_expert:
     model: qwen/qwen4-35b-a3b
     temperature: 0.2
-  timeout_seconds: 120
-  retries: 2
-  delay_between_retries: 1.0
-  exponential_backoff: true
+    timeout_seconds: 60
 
 retrieval:
   db_path: data/lancedb
@@ -37,7 +37,7 @@ ingest:
 
 agentos:
   port: 7777
-  timeout_seconds: 180
+  timeout_seconds: 240
 
 eval:
   retrieval_min_ndcg: 0.50
