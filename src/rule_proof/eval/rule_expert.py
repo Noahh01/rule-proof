@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, Field, model_validator
 
-from rule_proof.citations import CitationScore, score_citations
+from rule_proof.eval.citations import CitationScore, score_citations
 
 _ABSTAIN_PHRASES = (
     "does not clearly cover",

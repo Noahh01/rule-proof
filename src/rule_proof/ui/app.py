@@ -935,6 +935,8 @@ def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) 
         ),
         unsafe_allow_javascript=True,
     )
+    with st.container(key="app-footer"):
+        st.html(components.footer_html(__version__))
     _run_pending_review(pending, agentos)
 
 
@@ -1036,6 +1038,8 @@ def main() -> None:
     view = st.session_state.get(VIEW_KEY, VIEW_LANDING)
     if view not in (VIEW_LANDING, VIEW_CLIP, VIEW_RULE_EXPERT):
         view = VIEW_LANDING
+    pending_review = st.session_state.get(PENDING_KEY)
+    showing_loading = view == VIEW_CLIP and isinstance(pending_review, runtime.PendingReview)
     with st.container(key="page"):
         _render_app_bar(view)
         if view == VIEW_CLIP:
@@ -1051,7 +1055,9 @@ def main() -> None:
             _render_landing()
         if scroll_top:
             st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
-        st.html(components.footer_html(__version__))
+        if not showing_loading:
+            with st.container(key="app-footer"):
+                st.html(components.footer_html(__version__))
 
 
 main()

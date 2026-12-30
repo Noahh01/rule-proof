@@ -1,3 +1,4 @@
+from rule_proof.eval.citations import CitationScore, citation_pages, score_citations
 from rule_proof.eval.clips import (
     ClipCaseResult,
     ClipCaseScore,
@@ -43,6 +44,7 @@ __all__ = [
     "AnswerFn",
     "CaseResult",
     "CaseScore",
+    "CitationScore",
     "ClipCaseResult",
     "ClipCaseScore",
     "ClipEvalCase",
@@ -60,12 +62,14 @@ __all__ = [
     "RuleExpertEvalReport",
     "answer_abstains",
     "bootstrap_ndcg_delta_ci",
+    "citation_pages",
     "load_clip_eval_cases",
     "load_eval_cases",
     "load_rule_expert_eval_cases",
     "run_clip_eval",
     "run_eval",
     "run_rule_expert_eval",
+    "score_citations",
     "score_clip_result",
     "score_hits",
     "score_rule_expert_answer",

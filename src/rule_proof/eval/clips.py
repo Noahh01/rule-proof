@@ -6,7 +6,7 @@ import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from rule_proof.agents.models import ClipReviewResult, VerdictLabel
-from rule_proof.citations import CitationScore, score_citations
+from rule_proof.eval.citations import CitationScore, score_citations
 
 
 class ClipEvalCase(BaseModel):

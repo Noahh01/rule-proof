@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from rule_proof.agents.models import ClipEvidenceFrame
-from rule_proof.citations import CITATION_PATTERN as _CITATION_PATTERN
-from rule_proof.citations import extract_citations
+from rule_proof.ui.citations import CITATION_PATTERN as _CITATION_PATTERN
+from rule_proof.ui.citations import extract_citations
 
 _INK = "#161616"
 _MUTED = "#6E6A60"

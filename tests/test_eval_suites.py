@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from rule_proof.agents.models import ClipEvidenceFrame, ClipReviewResult, ClipVerdict
-from rule_proof.citations import citation_pages, extract_citations, score_citations
 from rule_proof.eval import CaseResult, CaseScore, EvalCase, EvalReport
+from rule_proof.eval.citations import citation_pages, score_citations
 from rule_proof.eval.cli import (
     EvalCheck,
     EvalOutput,
@@ -113,7 +113,6 @@ def _rule_case(**overrides: object) -> RuleExpertEvalCase:
 def test_citations_extract_pages_ranges_and_score_precision_recall() -> None:
     text = "Control [2026 NFL Rulebook p. 31] and [rules.pdf pp. 33-35]."
 
-    assert extract_citations(text) == ("2026 NFL Rulebook p. 31", "rules.pdf pp. 33-35")
     assert citation_pages(text) == (31, 33, 34, 35)
 
     score = score_citations(

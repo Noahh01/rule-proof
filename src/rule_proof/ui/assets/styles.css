@@ -684,24 +684,37 @@ body,
   background: #fbfdfa;
 }
 
-.stApp [data-testid="stFileUploaderDropzone"] button:not([data-testid="stBaseButton-minimal"]):not(
-    [data-testid="stBaseButton-borderlessIcon"]
-  ) {
+.stApp [data-testid="stFileUploaderDropzone"] button {
   min-height: 2.4rem;
   padding: 0.45rem 0.85rem;
-  border: 1px solid var(--rp-green);
+  border: 1px solid var(--rp-green) !important;
   border-radius: 8px;
-  background: var(--rp-green);
-  color: #ffffff;
+  background: var(--rp-green) !important;
+  color: #ffffff !important;
   font-weight: 550;
 }
 
-.stApp [data-testid="stFileUploaderDropzone"] button:not([data-testid="stBaseButton-minimal"]):not(
-    [data-testid="stBaseButton-borderlessIcon"]
-  ):hover {
-  border-color: #17563e;
-  background: #17563e;
-  color: #ffffff;
+.stApp [data-testid="stFileUploaderDropzone"] button:hover,
+.stApp [data-testid="stFileUploaderDropzone"] button:focus-visible {
+  border-color: #17563e !important;
+  background: #17563e !important;
+  color: #ffffff !important;
+}
+
+.stApp [data-testid="stFileUploaderDropzone"] button[aria-label^="Remove"] {
+  min-height: auto;
+  padding: 0.2rem;
+  border: 1px solid var(--rp-border) !important;
+  border-radius: 999px;
+  background: var(--rp-surface) !important;
+  color: var(--rp-muted) !important;
+}
+
+.stApp [data-testid="stFileUploaderDropzone"] button[aria-label^="Remove"]:hover,
+.stApp [data-testid="stFileUploaderDropzone"] button[aria-label^="Remove"]:focus-visible {
+  border-color: var(--rp-ink) !important;
+  background: var(--rp-surface) !important;
+  color: var(--rp-ink) !important;
 }
 
 [data-testid="stFileUploaderDropzone"]:has([data-testid="stFileChip"]) {

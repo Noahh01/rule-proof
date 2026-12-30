@@ -33,21 +33,6 @@ class CitationScore:
     has_citations: bool
 
 
-def extract_citations(text: str) -> tuple[str, ...]:
-    """Extract unique rulebook page citations in first-seen order.
-
-    Args:
-        text: Verdict reasoning or answer text.
-
-    Returns:
-        Citation labels without surrounding brackets.
-    """
-    seen: dict[str, None] = {}
-    for match in CITATION_PATTERN.finditer(text):
-        seen.setdefault(match.group(1), None)
-    return tuple(seen)
-
-
 def citation_pages(text: str) -> tuple[int, ...]:
     """Extract sorted page numbers covered by citations in text.
 
