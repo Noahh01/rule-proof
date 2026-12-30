@@ -77,6 +77,17 @@ _ICON_EXPAND = (
 )
 _ICON_CLOSE = f'{_SVG_OPEN}<path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
 
+PAGE_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+    '<rect width="24" height="24" rx="5" fill="#D9A521"/>'
+    '<g fill="none" stroke="#161616" stroke-width="1.75" stroke-linecap="round" '
+    'stroke-linejoin="round">'
+    '<path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"/>'
+    '<path d="M5 17a2 2 0 0 1 2-2h11"/>'
+    '<path d="m9 8 2 2 4-4"/>'
+    "</g></svg>"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class VerdictStyle:

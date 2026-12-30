@@ -1,6 +1,6 @@
 # rule-proof
 
-**Rulebook-grounded clip review for NFL plays, with cited verdicts.**
+**Rulebook-grounded clip review for NFL plays using retrieval-augmented generation (RAG), with cited verdicts.**
 
 > Upload a play, ask a rules question, and get a verdict backed by the official
 > rulebook pages that support it.
@@ -141,12 +141,13 @@ Streamlit UI on port `8501`; the UI talks to the backend over HTTP.
 ## Configuration
 
 The repo ships with [`config.yaml`](config.yaml), the configuration this app was
-built and tested with. **Every setting maps into that file** — change it at your
-discretion (models, temperatures, paths, limits, ports, etc.). The Pydantic
-schema in `src/rule_proof/settings.py` validates values on startup.
+built and tested with. Most settings live there — change it at your discretion
+(models, temperatures, paths, limits, ports, etc.). The Pydantic schema in
+`src/rule_proof/settings.py` validates values on startup.
 
-The only setting not in `config.yaml` is `LLM_API_KEY`, which belongs in `.env`
-(gitignored) or the environment.
+`LLM_API_KEY` belongs in `.env` (gitignored) or the environment.
+`LLM_MAX_RETRIES` defaults to `0` and can be set in the environment or added
+under `llm:` in `config.yaml`.
 
 **Precedence:** environment variables > `.env` > `config.yaml`.
 

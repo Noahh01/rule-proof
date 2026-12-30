@@ -1,6 +1,7 @@
 import json
 import re
 import tempfile
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -15,6 +16,7 @@ from rule_proof.settings import AgentOSSettings, RetrievalSettings, Settings
 from rule_proof.ui.presets import VIDEO_EXTENSIONS, VIDEO_MIME_TYPES
 
 _UNSAFE_FILENAME = re.compile(r"[^A-Za-z0-9._-]+")
+_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rule-proof")
 
 
 class AgentOSError(RuntimeError):
@@ -283,6 +285,34 @@ def _agent_content(body: object) -> str | None:
     if isinstance(content, str) and content.strip():
         return content.strip()
     return None
+
+
+def submit_review(
+    question: str,
+    clip_path: Path,
+    *,
+    agentos: AgentOSSettings,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+) -> Future[ReviewOutcome]:
+    """Submit a clip review without blocking the Streamlit run."""
+    return _EXECUTOR.submit(
+        run_review,
+        question,
+        clip_path,
+        agentos=agentos,
+        start_seconds=start_seconds,
+        end_seconds=end_seconds,
+    )
+
+
+def submit_rule_expert(
+    question: str,
+    session_id: str,
+    agentos: AgentOSSettings,
+) -> Future[str]:
+    """Submit a rule-expert question without blocking the Streamlit run."""
+    return _EXECUTOR.submit(request_rule_expert, question, session_id, agentos)
 
 
 def request_rule_expert(

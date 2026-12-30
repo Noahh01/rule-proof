@@ -1,3 +1,5 @@
+import time
+from concurrent.futures import Future
 from pathlib import Path
 from typing import get_args
 
@@ -37,6 +39,15 @@ def _button(at: AppTest, label: str) -> object:
 
 def _html_text(at: AppTest) -> str:
     return "\n".join(html.value for html in at.html)
+
+
+def _wait_until(at: AppTest, predicate: object, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not predicate():  # type: ignore[operator]
+        if time.monotonic() > deadline:
+            raise AssertionError("Timed out waiting for app state")
+        at.run()
+        time.sleep(0.01)
 
 
 def _open_clip_mode(at: AppTest) -> None:
@@ -517,19 +528,30 @@ def test_app_enforces_max_action_window_and_preview_summary(
     assert not at.exception
     assert len(at.slider) == 1
     assert at.slider[0].value == (0.0, 15.0)
+    assert at.slider[0].proto.max == 30
     assert "0.0s – 15.0s · 15.0s of 30s" in _html_text(at)
+    assert not _button(at, "Continue").disabled
+
+    at.slider[0].set_value((10.0, 25.0)).run()
+
+    assert "10.0s – 25.0s · 15.0s of 30s" in _html_text(at)
     assert not _button(at, "Continue").disabled
 
     at.slider[0].set_value((5.0, 25.0)).run()
 
-    assert _button(at, "Continue").disabled
-    assert "Action window too long" in _html_text(at)
+    assert at.slider[0].value == (10.0, 25.0)
+    assert "10.0s – 25.0s · 15.0s of 30s" in _html_text(at)
 
-    at.slider[0].set_value((15.0, 15.0)).run()
+    at.slider[0].set_value((12.0, 25.0)).run()
 
-    assert not _button(at, "Continue").disabled
+    assert at.slider[0].value == (12.0, 25.0)
+    assert "12.0s – 25.0s · 13.0s of 30s" in _html_text(at)
 
-    at.slider[0].set_value((4.0, 9.0)).run()
+    at.slider[0].set_value((12.0, 14.0)).run()
+
+    assert at.slider[0].value == (12.0, 17.0)
+    assert "12.0s – 17.0s · 5.0s of 30s" in _html_text(at)
+
     _button(at, "First 15s").click().run()
     assert at.slider[0].value == (0.0, 15.0)
 
@@ -676,6 +698,7 @@ def test_review_success_shows_result_and_actions(
     _goto_question_step(at, clip)
     next(pill for pill in at.pills if pill.label == "Catch").set_value("Was it a catch?").run()
     _button(at, "Review clip").click().run()
+    _wait_until(at, lambda: at.session_state["wizard_step"] == 4)
 
     assert not at.exception
     assert at.session_state["wizard_step"] == 4
@@ -705,6 +728,7 @@ def test_review_success_shows_result_and_actions(
     assert not _button(at, "Review clip").disabled
 
     _button(at, "Review clip").click().run()
+    _wait_until(at, lambda: at.session_state["wizard_step"] == 4)
     _button(at, "New review").click().run()
 
     assert at.session_state["wizard_step"] == 1
@@ -730,6 +754,10 @@ def test_review_error_returns_to_question_step_with_inputs_preserved(
     _goto_question_step(at, clip)
     next(pill for pill in at.pills if pill.label == "Catch").set_value("Was it a catch?").run()
     _button(at, "Review clip").click().run()
+    _wait_until(
+        at,
+        lambda: at.session_state["wizard_step"] == 2 and "pending_review" not in at.session_state,
+    )
 
     assert not at.exception
     assert at.session_state["wizard_step"] == 2
@@ -759,7 +787,7 @@ def test_pending_review_shows_status_without_form_controls(tmp_path: Path) -> No
         start_seconds=0.0,
         end_seconds=10.0,
     )
-    at.session_state["review_running"] = True
+    at.session_state["review_job"] = Future()
     at.run()
 
     assert not at.exception
@@ -809,7 +837,7 @@ def test_landing_resets_clip_and_preserves_rule_expert_state(
     _button(at, "Back to modes").click().run()
     _button(at, "Ask the rulebook").click().run()
     at.chat_input[0].set_value("What makes a catch complete?").run()
-    assert len(at.session_state["rule_expert_messages"]) == 2
+    _wait_until(at, lambda: len(at.session_state["rule_expert_messages"]) == 2)
     _button(at, "Back to modes").click().run()
     _button(at, "Ask the rulebook").click().run()
 
@@ -844,6 +872,7 @@ def test_rule_expert_chat_flow_markdown_sources_and_new_chat(
 
     session_id = at.session_state["rule_expert_session"]
     at.chat_input[0].set_value("What makes a catch complete?").run()
+    _wait_until(at, lambda: len(at.session_state["rule_expert_messages"]) == 2)
 
     assert not at.exception
     assert calls[0][0] == "What makes a catch complete?"
@@ -883,6 +912,7 @@ def test_rule_expert_failure_keeps_message_and_retries(
     _button(at, "Ask the rulebook").click().run()
     session_id = at.session_state["rule_expert_session"]
     at.chat_input[0].set_value("When is pass interference called?").run()
+    _wait_until(at, lambda: "error" in at.session_state["rule_expert_messages"][0])
 
     assert not at.exception
     messages = at.session_state["rule_expert_messages"]
@@ -894,6 +924,7 @@ def test_rule_expert_failure_keeps_message_and_retries(
     assert "Retry" in [button.label for button in at.button]
 
     _button(at, "Retry").click().run()
+    _wait_until(at, lambda: len(at.session_state["rule_expert_messages"]) == 2)
 
     assert not at.exception
     messages = at.session_state["rule_expert_messages"]
@@ -922,6 +953,7 @@ def test_rule_expert_starter_chip_sends_question(
     _button(at, "Ask the rulebook").click().run()
     suggestion = RULE_EXPERT_SUGGESTIONS[0]
     _button(at, suggestion).click().run()
+    _wait_until(at, lambda: len(at.session_state["rule_expert_messages"]) == 2)
 
     assert not at.exception
     assert calls == [suggestion]

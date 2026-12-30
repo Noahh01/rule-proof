@@ -177,16 +177,14 @@ body,
   padding-top: 0.25rem;
 }
 
+.st-key-clip-flow [data-testid="stSlider"] [data-testid="stWidgetLabel"] p {
+  color: var(--rp-ink);
+}
+
 [data-testid="stSlider"] [data-testid="stSliderThumbValue"] {
   color: var(--rp-ink);
   font-family: var(--rp-mono);
   font-size: 0.72rem;
-}
-
-[data-testid="stSlider"] [role="slider"] {
-  border-color: var(--rp-ink) !important;
-  background: var(--rp-ink) !important;
-  box-shadow: none !important;
 }
 
 .stApp [data-baseweb="input"] {
@@ -785,20 +783,6 @@ body,
   width: 100%;
   height: auto;
   border-radius: 6px;
-}
-
-/* Loading renders synchronously; hide stale step content from the previous run. */
-.stApp:has(.rp-loading) .st-key-question-card,
-.stApp:has(.rp-loading) .rp-step,
-.stApp:has(.rp-loading) .rp-summary,
-.stApp:has(.rp-loading) .st-key-question-actions,
-.stApp:has(.rp-loading) .st-key-clip-upload,
-.stApp:has(.rp-loading) .st-key-clip-preview,
-.stApp:has(.rp-loading) .st-key-window-actions,
-.stApp:has(.rp-loading) .st-key-clip-continue,
-.stApp:has(.rp-loading) .st-key-result-actions,
-.stApp:has(.rp-loading) .rp-callout {
-  display: none !important;
 }
 
 .st-key-chat-shell:has(.rp-chat-status) .st-key-starter-chips,

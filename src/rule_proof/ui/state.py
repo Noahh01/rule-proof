@@ -39,6 +39,9 @@ CHAT_SESSION_KEY = "rule_expert_session"
 CHAT_PENDING_KEY = "rule_expert_pending"
 CHAT_PENDING_TS_KEY = "rule_expert_pending_ts"
 CHAT_RETRY_KEY = "rule_expert_retry"
+REVIEW_JOB_KEY = "review_job"
+CHAT_JOB_KEY = "rule_expert_job"
+_MIN_WINDOW_SECONDS = 5.0
 
 
 class _UploadedClip(Protocol):
@@ -109,6 +112,7 @@ def _start_new_review() -> None:
         UPLOAD_KEY,
         PENDING_KEY,
         RUNNING_KEY,
+        REVIEW_JOB_KEY,
         ERROR_KEY,
         WIZARD_WINDOW_KEY,
         WIZARD_DURATION_KEY,
@@ -141,6 +145,34 @@ def _set_window(clip_key: str, start: float, end: float) -> None:
 
 def _clip_window_key(clip_key: str) -> str:
     return f"clip_window:{clip_key}"
+
+
+def _on_window_change(
+    clip_key: str,
+    duration: float,
+    max_window_seconds: float,
+    prev_start: float,
+    prev_end: float,
+) -> None:
+    key = _clip_window_key(clip_key)
+    value = st.session_state.get(key)
+    if not (isinstance(value, tuple) and len(value) == 2):
+        return
+    start, end = float(value[0]), float(value[1])
+    if start == prev_start and end == prev_end:
+        return
+    if start != prev_start:
+        if end - start > max_window_seconds:
+            start = end - max_window_seconds
+        elif end - start < _MIN_WINDOW_SECONDS:
+            start = end - _MIN_WINDOW_SECONDS
+    elif end - start > max_window_seconds:
+        end = start + max_window_seconds
+    elif end - start < _MIN_WINDOW_SECONDS:
+        end = start + _MIN_WINDOW_SECONDS
+    start = min(max(start, 0.0), max(0.0, duration - _MIN_WINDOW_SECONDS))
+    end = min(max(end, start + _MIN_WINDOW_SECONDS), duration)
+    st.session_state[key] = (start, end)
 
 
 def _clip_duration(
@@ -208,6 +240,12 @@ def _render_action_window(
     max_window_seconds: float,
 ) -> tuple[float, float, bool]:
     key = _clip_window_key(clip_key)
+    raw = st.session_state.get(key)
+    if isinstance(raw, tuple) and len(raw) == 2:
+        start, end = _clamp_window(float(raw[0]), float(raw[1]), duration)
+    else:
+        start, end = 0.0, min(duration, max_window_seconds)
+    st.session_state[key] = (start, end)
     slider_start, slider_end = st.slider(
         "Action window",
         min_value=0.0,
@@ -215,6 +253,8 @@ def _render_action_window(
         step=0.1,
         format="%.1fs",
         key=key,
+        on_change=_on_window_change,
+        args=(clip_key, duration, max_window_seconds, start, end),
         help=(
             f"Only frames inside this window are sent to the review. Max {max_window_seconds:g}s."
         ),
@@ -329,6 +369,7 @@ def _clear_chat_pending() -> None:
     st.session_state.pop(CHAT_PENDING_KEY, None)
     st.session_state.pop(CHAT_PENDING_TS_KEY, None)
     st.session_state.pop(CHAT_RETRY_KEY, None)
+    st.session_state.pop(CHAT_JOB_KEY, None)
 
 
 def _start_new_chat() -> None:

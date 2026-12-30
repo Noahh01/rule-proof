@@ -1,11 +1,12 @@
 import logging
+from concurrent.futures import Future
 from pathlib import Path
 
 import streamlit as st
 
 from rule_proof import __version__
 from rule_proof.settings import AgentOSSettings, RetrievalSettings
-from rule_proof.ui import components, report, runtime
+from rule_proof.ui import components, report, runtime, theme
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
     PENALTY_VISIBLE_COUNT,
@@ -15,6 +16,7 @@ from rule_proof.ui.presets import (
     VIDEO_TYPES,
 )
 from rule_proof.ui.state import (
+    CHAT_JOB_KEY,
     CHAT_PENDING_KEY,
     CHAT_PENDING_TS_KEY,
     CHAT_RETRY_KEY,
@@ -25,7 +27,7 @@ from rule_proof.ui.state import (
     PENDING_KEY,
     QUESTION_KEY,
     RESULT_KEY,
-    RUNNING_KEY,
+    REVIEW_JOB_KEY,
     SCROLL_TOP_KEY,
     STEP_CLIP,
     STEP_QUESTION,
@@ -194,6 +196,22 @@ def _render_rule_expert_suggestions() -> None:
                         st.rerun()
 
 
+def _finish_chat_job() -> None:
+    job = st.session_state.pop(CHAT_JOB_KEY, None)
+    if job is None:
+        return
+    try:
+        reply = job.result()
+    except (runtime.AgentOSError, ValueError, OSError) as exc:
+        logger.exception("Rule expert request failed")
+        title, message = _chat_error(exc)
+        _mark_last_user_error(title, message)
+    else:
+        _chat_messages().append({"role": "assistant", "content": reply, "timestamp": _now_label()})
+    _clear_chat_pending()
+    st.rerun()
+
+
 def _render_rule_expert(agentos: AgentOSSettings) -> None:
     session_id = _chat_session_id()
     messages = _chat_messages()
@@ -202,16 +220,27 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
     pending = raw_pending.strip() if isinstance(raw_pending, str) else None
     pending = pending or None
     retrying = bool(st.session_state.get(CHAT_RETRY_KEY))
-    if pending is not None and not retrying:
-        messages.append(
-            {
-                "role": "user",
-                "content": pending,
-                "timestamp": str(st.session_state.get(CHAT_PENDING_TS_KEY) or _now_label()),
-            }
-        )
     if pending is None:
         _clear_chat_pending()
+    else:
+        job = st.session_state.get(CHAT_JOB_KEY)
+        if job is not None and job.done():
+            _finish_chat_job()
+            return
+        if job is None:
+            if not retrying:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": pending,
+                        "timestamp": str(st.session_state.get(CHAT_PENDING_TS_KEY) or _now_label()),
+                    }
+                )
+            st.session_state[CHAT_JOB_KEY] = runtime.submit_rule_expert(
+                pending,
+                session_id,
+                agentos,
+            )
 
     with st.container(key="chat-shell"):
         with st.container(key="chat-toolbar", horizontal=True, horizontal_alignment="right"):
@@ -246,19 +275,7 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
             )
 
     if pending is not None:
-        _render_footer()
-        try:
-            reply = runtime.request_rule_expert(pending, session_id, agentos)
-        except (runtime.AgentOSError, ValueError, OSError) as exc:
-            logger.exception("Rule expert request failed")
-            title, message = _chat_error(exc)
-            _mark_last_user_error(title, message)
-            _clear_chat_pending()
-            st.rerun()
-        else:
-            messages.append({"role": "assistant", "content": reply, "timestamp": _now_label()})
-            _clear_chat_pending()
-            st.rerun()
+        _poll_chat_job()
 
     if prompt and prompt.strip():
         st.session_state[CHAT_PENDING_KEY] = prompt.strip()
@@ -476,6 +493,7 @@ def _submit_review(
     clip_path: Path,
     window: tuple[float, float, float],
 ) -> None:
+    st.session_state.pop(REVIEW_JOB_KEY, None)
     start, end, duration = window
     end_seconds = None if end >= duration - 1e-6 else end
     st.session_state.pop(ERROR_KEY, None)
@@ -547,35 +565,35 @@ def _render_question_step() -> None:
                 _submit_review(question, current_clip, window)
 
 
-def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
-    if st.session_state.get(RUNNING_KEY):
-        return
+@st.fragment(run_every=0.5)
+def _poll_review_job() -> None:
+    st.empty()
+    job = st.session_state.get(REVIEW_JOB_KEY)
+    if job is not None and job.done():
+        st.rerun()
 
-    st.session_state[RUNNING_KEY] = True
-    outcome: runtime.ReviewOutcome | None = None
-    error: tuple[str, str] | None = None
+
+@st.fragment(run_every=0.5)
+def _poll_chat_job() -> None:
+    st.empty()
+    job = st.session_state.get(CHAT_JOB_KEY)
+    if job is not None and job.done():
+        st.rerun()
+
+
+def _finish_pending_review(
+    pending: runtime.PendingReview,
+    job: Future[runtime.ReviewOutcome],
+) -> None:
+    st.session_state.pop(REVIEW_JOB_KEY, None)
+    st.session_state.pop(PENDING_KEY, None)
     try:
-        outcome = runtime.run_review(
-            pending.question,
-            pending.clip_path,
-            agentos=agentos,
-            start_seconds=pending.start_seconds,
-            end_seconds=pending.end_seconds,
-        )
+        outcome = job.result()
     except (runtime.AgentOSError, ValueError, OSError) as exc:
         logger.exception("Clip review failed")
-        error = _review_error(exc)
-    finally:
-        st.session_state.pop(RUNNING_KEY, None)
-
-    st.session_state.pop(PENDING_KEY, None)
-    if error is not None or outcome is None:
         st.session_state[CLIP_PATH_KEY] = pending.clip_path
         _restore_question_inputs(pending.question)
-        st.session_state[ERROR_KEY] = error or (
-            "Review failed",
-            "The review service returned no result. Try again in a moment.",
-        )
+        st.session_state[ERROR_KEY] = _review_error(exc)
         st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
         st.session_state[SCROLL_TOP_KEY] = True
         st.rerun()
@@ -600,6 +618,19 @@ def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) 
     if window is not None:
         start, end, duration = window
         window_text = components.window_label(start, end, duration)
+    job = st.session_state.get(REVIEW_JOB_KEY)
+    if job is None:
+        job = runtime.submit_review(
+            pending.question,
+            pending.clip_path,
+            agentos=agentos,
+            start_seconds=pending.start_seconds,
+            end_seconds=pending.end_seconds,
+        )
+        st.session_state[REVIEW_JOB_KEY] = job
+    if job.done():
+        _finish_pending_review(pending, job)
+        return
     st.html(
         components.loading_html(
             clip_name=pending.clip_path.name,
@@ -609,7 +640,7 @@ def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) 
         unsafe_allow_javascript=True,
     )
     _render_footer()
-    _run_pending_review(pending, agentos)
+    _poll_review_job()
 
 
 def _render_results(outcome: runtime.ReviewOutcome) -> None:
@@ -699,7 +730,8 @@ def _render_clip_flow(
 def main() -> None:
     """Render the rule-proof Streamlit app."""
     st.set_page_config(
-        page_title="rule-proof | NFL Rulebook Review",
+        page_title="Rule Proof",
+        page_icon=theme.PAGE_ICON,
         layout="wide",
         initial_sidebar_state="collapsed",
     )
