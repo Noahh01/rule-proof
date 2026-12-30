@@ -1,5 +1,4 @@
 llm:
-  max_retries: 0
   clip_observer:
     model: qwen/qwen4-max
     temperature: 0.2

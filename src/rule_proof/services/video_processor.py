@@ -260,7 +260,6 @@ def select_major_frames(
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
-    validate_window(start_seconds, end_seconds, settings.max_window_seconds)
     stat = source.stat()
     frames = _select_major_frames_cached(
         str(source.resolve()),
