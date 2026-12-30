@@ -1,16 +1,41 @@
+PENALTY_VISIBLE_COUNT = 7
+
 PRESET_QUESTION_GROUPS: dict[str, tuple[str, ...]] = {
     "Penalty": (
         "Should there have been a penalty?",
+        "Should there have been no penalty?",
         "What penalty applies?",
+        "Was it pass interference?",
+        "Was it defensive holding?",
+        "Was it offensive holding?",
+        "Was it roughing the passer?",
+        "Was it a false start?",
+        "Was it offsides?",
+        "Was it illegal formation?",
+        "Was it unnecessary roughness?",
+        "Was it a face mask?",
         "Was it a hip-drop tackle?",
         "Was there forcible contact to the head or neck?",
-        "Was it roughing the passer?",
         "Was it a hit on a defenseless player?",
+        "Was it taunting?",
+        "Was it unsportsmanlike conduct?",
     ),
-    "Scoring": ("Is this a touchdown?",),
-    "Catch": ("Was it a catch?",),
-    "Fumble": ("Was it a fumble?",),
-    "First down": ("Did they get the first down?",),
+    "Scoring": (
+        "Is this a touchdown?",
+        "Not a touchdown?",
+    ),
+    "Catch": (
+        "Was it a catch?",
+        "Was it an incomplete pass?",
+    ),
+    "Fumble": (
+        "Was it a fumble?",
+        "Was it not a fumble?",
+    ),
+    "First down": (
+        "Did they get the first down?",
+        "Were they short of the first down?",
+    ),
 }
 
 PRESET_QUESTIONS: tuple[str, ...] = tuple(

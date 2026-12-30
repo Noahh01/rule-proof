@@ -1,17 +1,18 @@
 import base64
 import html
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from rule_proof.agents.models import ClipEvidenceFrame
+from rule_proof.citations import CITATION_PATTERN as _CITATION_PATTERN
+from rule_proof.citations import extract_citations
 
 _INK = "#161616"
 _MUTED = "#6E6A60"
 _FLAG = "#D9A521"
 _RED = "#C5453B"
-_GREEN = "#2F7D4F"
+_GREEN = "#1F6B4F"
 
 _SVG_OPEN = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
@@ -82,11 +83,6 @@ _ICON_EXPAND = (
     '<path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>'
 )
 _ICON_CLOSE = f'{_SVG_OPEN}<path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
-
-_CITATION_PATTERN = re.compile(
-    r"\[([^\[\]\n]+?\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?)\]",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -477,7 +473,7 @@ def report_html(
         "<!doctype html>"
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>rule-proof NFL review — {escaped_clip}</title>"
+        f"<title>rule-proof NFL review: {escaped_clip}</title>"
         f"<style>{_REPORT_CSS}</style></head>"
         '<body><main class="report">'
         f"{brand_html(meta='NFL rulebook review')}"
@@ -491,21 +487,6 @@ def report_html(
         f'<p class="footer">{footer}</p>'
         "</main></body></html>"
     )
-
-
-def extract_citations(text: str) -> tuple[str, ...]:
-    """Extract unique rulebook page citations in first-seen order.
-
-    Args:
-        text: Verdict reasoning text.
-
-    Returns:
-        Citation labels without surrounding brackets.
-    """
-    seen: dict[str, None] = {}
-    for match in _CITATION_PATTERN.finditer(text):
-        seen.setdefault(match.group(1), None)
-    return tuple(seen)
 
 
 def _render_inline_citations(text: str) -> str:
@@ -596,32 +577,43 @@ def brand_html(*, meta: str = "") -> str:
     )
 
 
-def app_bar_context_html(context: str) -> str:
-    """Return the subtle rulebook context label for the app bar.
-
-    Args:
-        context: Short context text.
-
-    Returns:
-        Safe HTML fragment.
-    """
-    return f'<span class="rp-app-context">{html.escape(context, quote=False)}</span>'
-
-
 def landing_intro_html() -> str:
-    """Return the landing-page intro markup.
+    """Return the landing-page hero copy.
 
     Returns:
         Safe HTML fragment.
     """
     return (
-        '<section class="rp-landing">'
-        '<p class="rp-eyebrow">NFL rulebook review</p>'
-        '<h1 class="rp-landing__title">Check the call against the rulebook.</h1>'
-        '<p class="rp-landing__sub">Upload a play for a cited ruling, '
-        "or ask the rulebook directly.</p>"
+        '<section class="rp-hero">'
+        '<h1 class="rp-hero__title">Check the call against the '
+        '<span class="rp-mark">rulebook</span>.</h1>'
+        '<p class="rp-hero__sub">Evaluate your clips for penalties, catches, '
+        "fumbles, touchdowns, or first downs against cited rulebook pages, or chat "
+        "with the rule expert agent about any NFL rule.</p>"
+        '<p class="rp-hero__privacy">Retrieval stays on your machine. Only sampled '
+        "frames and your question go to OpenRouter.</p>"
         "</section>"
     )
+
+
+def landing_facts_html() -> str:
+    """Return the compact capabilities strip for the landing page.
+
+    Returns:
+        Safe HTML fragment.
+    """
+    facts = (
+        ("Local retrieval", "Rulebook chunks in LanceDB"),
+        ("Cited verdicts", "Rulebook pages in reasoning"),
+        ("Clip window", "Up to 15 seconds"),
+        ("Formats", "MP4, MOV, or WebM"),
+    )
+    items = "".join(
+        f"<li><strong>{html.escape(title, quote=False)}</strong>"
+        f"<span>{html.escape(detail, quote=False)}</span></li>"
+        for title, detail in facts
+    )
+    return f'<ul class="rp-facts" aria-label="App capabilities">{items}</ul>'
 
 
 def mode_card_html(
@@ -629,39 +621,87 @@ def mode_card_html(
     kind: Literal["clip", "rule_expert"],
     title: str,
     description: str,
-    cta: str,
+    tags: Sequence[str] = (),
 ) -> str:
-    """Render one selectable mode card.
+    """Render one mode card's icon, title, description, capability tags, and example.
 
     Args:
         kind: Mode card variant.
         title: Short mode name.
         description: One-sentence explanation.
-        cta: Call-to-action label.
+        tags: Short capability labels.
 
     Returns:
         Safe HTML fragment.
     """
-    icon = _svg_img(_ICON_FILM if kind == "clip" else _ICON_BOOK, _INK)
+    icon = _svg_img(
+        _ICON_FILM if kind == "clip" else _ICON_BOOK,
+        _GREEN if kind == "clip" else _INK,
+    )
     variant = "rp-mode-card--primary" if kind == "clip" else "rp-mode-card--secondary"
+    tags_html = (
+        '<div class="rp-mode-card__tags">'
+        + "".join(f"<span>{html.escape(tag, quote=False)}</span>" for tag in tags)
+        + "</div>"
+        if tags
+        else ""
+    )
+    if kind == "clip":
+        example_html = (
+            '<div class="rp-mode-card__example">'
+            '<span class="rp-mode-card__example-label">Example review</span>'
+            '<p class="rp-example__question"><strong>Question</strong> '
+            "Was it a catch?</p>"
+            '<div class="rp-example__head">'
+            '<span class="rp-example__badge rp-example__badge--catch">Catch</span>'
+            '<span class="rp-example__meta">1.2s clip window</span>'
+            "</div>"
+            "<p><strong>Reasoning</strong> Control and a football move "
+            '<span class="rp-example__cite">[2026 NFL Rulebook p. 31]</span>.</p>'
+            "</div>"
+        )
+    else:
+        example_html = (
+            '<div class="rp-mode-card__example">'
+            '<span class="rp-mode-card__example-label">Example chat</span>'
+            '<p class="rp-example__question"><strong>You</strong> '
+            "What makes a catch complete?</p>"
+            "<p><strong>Rule Expert</strong> Control, a football move, and keeping "
+            "the ball secure through the ground "
+            '<span class="rp-example__cite">'
+            "[2026 NFL Rulebook p. 31]</span>.</p>"
+            "</div>"
+        )
     return (
         f'<article class="rp-mode-card {variant}">'
         f'<div class="rp-mode-card__icon">{icon}</div>'
         f'<h2 class="rp-mode-card__title">{html.escape(title, quote=False)}</h2>'
         f'<p class="rp-mode-card__desc">{html.escape(description, quote=False)}</p>'
-        f'<span class="rp-mode-card__cta">{html.escape(cta, quote=False)} '
-        '<span aria-hidden="true">&rarr;</span></span>'
+        f"{tags_html}"
+        f"{example_html}"
         "</article>"
     )
 
 
-def landing_footer_html() -> str:
-    """Return the small landing-page footer line.
+def footer_html(version: str) -> str:
+    """Render the app footer with version and source details.
+
+    Args:
+        version: Application version string.
 
     Returns:
         Safe HTML fragment.
     """
-    return '<p class="rp-footnote">Grounded in the 2026 NFL Rulebook</p>'
+    escaped_version = html.escape(version, quote=False)
+    return (
+        '<footer class="rp-footer">'
+        f'<span class="rp-footer__version">v{escaped_version}</span>'
+        '<p class="rp-footer__note">Retrieval stays local. '
+        "Not affiliated with the NFL.</p>"
+        '<a class="rp-footer__link" href="https://github.com/Noahh01/rule-proof" '
+        'target="_blank" rel="noopener noreferrer">Source on GitHub</a>'
+        "</footer>"
+    )
 
 
 def stepper_html(active_step: int, *, complete: bool = False) -> str:
@@ -693,43 +733,18 @@ def stepper_html(active_step: int, *, complete: bool = False) -> str:
     )
 
 
-def mode_header_html(title: str, detail: str = "") -> str:
-    """Render a compact mode header.
+def step_header_html(title: str, description: str) -> str:
+    """Render a step header for the review flow.
 
     Args:
-        title: Mode title.
-        detail: Optional one-line detail.
-
-    Returns:
-        Safe HTML fragment.
-    """
-    detail_html = (
-        f'<p class="rp-mode-header__detail">{html.escape(detail, quote=False)}</p>'
-        if detail
-        else ""
-    )
-    return (
-        '<header class="rp-mode-header">'
-        f'<h1 class="rp-mode-header__title">{html.escape(title, quote=False)}</h1>'
-        f"{detail_html}</header>"
-    )
-
-
-def step_header_html(number: str, title: str, description: str) -> str:
-    """Render a numbered step header for the review flow.
-
-    Args:
-        number: Two-digit step number.
         title: Short step title.
         description: One-line explanation of the step.
 
     Returns:
         Safe HTML fragment.
     """
-    step_number = html.escape(number, quote=False)
     return (
         '<div class="rp-step">'
-        f'<span class="rp-step__num">{step_number}</span>'
         "<div>"
         f'<h2 class="rp-step__title">{html.escape(title, quote=False)}</h2>'
         f'<p class="rp-step__desc">{html.escape(description, quote=False)}</p>'
@@ -887,7 +902,8 @@ def loading_html(*, clip_name: str = "", question: str = "", window: str = "") -
         "Deciding verdict",
     )
     stage_items = "".join(
-        '<li><span class="rp-loading__stage-num">'
+        f'<li class="rp-stage" style="--stage-index: {index - 1}">'
+        '<span class="rp-loading__stage-num">'
         f"{index:02d}</span>{html.escape(stage, quote=False)}</li>"
         for index, stage in enumerate(stages, start=1)
     )
@@ -922,8 +938,9 @@ def loading_html(*, clip_name: str = "", question: str = "", window: str = "") -
         "clearInterval(timer);"
         "return;"
         "}"
-        'elapsed.textContent = Math.floor((Date.now() - started) / 1000) + "s elapsed";'
-        "}, 1000);"
+        "const seconds = (Date.now() - started) / 1000;"
+        'elapsed.textContent = Math.floor(seconds) + "s elapsed";'
+        "}, 500);"
         "})();"
         "</script>"
     )
@@ -943,17 +960,23 @@ def chat_empty_html() -> str:
     )
 
 
-def chat_role_label_html(role: Literal["user", "assistant"]) -> str:
-    """Render a minimal transcript role label.
+def chat_role_label_html(role: Literal["user", "assistant"], timestamp: str = "") -> str:
+    """Render a minimal transcript role label with an optional timestamp.
 
     Args:
         role: Message author role.
+        timestamp: Optional formatted message time.
 
     Returns:
         Safe HTML fragment.
     """
     label = "You" if role == "user" else "Rule Expert"
-    return f'<span class="rp-chat-role rp-chat-role--{role}">{label}</span>'
+    time_html = (
+        f'<span class="rp-chat-role__time">{html.escape(timestamp, quote=False)}</span>'
+        if timestamp
+        else ""
+    )
+    return f'<span class="rp-chat-role rp-chat-role--{role}"><span>{label}</span>{time_html}</span>'
 
 
 def user_message_html(content: str) -> str:
@@ -1015,22 +1038,32 @@ def chat_status_html() -> str:
     )
 
 
-def chat_scroll_html() -> str:
+def chat_scroll_html(token: str = "") -> str:
     """Return a script that scrolls the transcript to its newest message.
+
+    Args:
+        token: Changing marker so repeated renders re-execute the script.
 
     Returns:
         HTML script fragment.
     """
+    marker = html.escape(token, quote=False)
     return (
         "<script>"
+        f"/* chat-scroll:{marker} */"
         "(function () {"
-        "const scroll = () => {"
+        'const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;'
         'const el = document.querySelector(".st-key-chat-transcript");'
-        "if (el) el.scrollTop = el.scrollHeight;"
+        "if (!el) return;"
+        "const scroll = () => {"
+        'el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });'
         "};"
         "scroll();"
         "requestAnimationFrame(scroll);"
-        "setTimeout(scroll, 120);"
+        "const observer = new MutationObserver(scroll);"
+        "observer.observe(el, { childList: true, subtree: true, characterData: true });"
+        "setTimeout(() => observer.disconnect(), 3000);"
+        "[80, 160, 320, 640].forEach((delay) => setTimeout(scroll, delay));"
         "})();"
         "</script>"
     )

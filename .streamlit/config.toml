@@ -8,21 +8,31 @@ showEmailPrompt = false
 runOnSave = true
 enableStaticServing = true
 
+[[theme.fontFaces]]
+family = "Geist"
+url = "app/static/fonts/Geist-Variable.woff2"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Geist Mono"
+url = "app/static/fonts/GeistMono-Variable.woff2"
+style = "normal"
+
 [theme]
 base = "light"
-primaryColor = "#161616"
+primaryColor = "#D9A521"
 backgroundColor = "#F7F5EF"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#161616"
-linkColor = "#161616"
+linkColor = "#1F6B4F"
 linkUnderline = true
 codeTextColor = "#161616"
 codeBackgroundColor = "#FFFFFF"
 borderColor = "#DDD8CC"
 showWidgetBorder = true
-font = "Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
-headingFont = "Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
-codeFont = "IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+font = "Geist, ui-sans-serif, system-ui, -apple-system, sans-serif"
+headingFont = "Geist, ui-sans-serif, system-ui, -apple-system, sans-serif"
+codeFont = "Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 baseFontSize = 15
 baseFontWeight = 400
 baseRadius = "8px"
@@ -34,7 +44,7 @@ headingFontWeights = [650, 650, 600, 600, 600, 600]
 redColor = "#C5453B"
 orangeColor = "#D9A521"
 yellowColor = "#D9A521"
-greenColor = "#2F7D4F"
+greenColor = "#1F6B4F"
 blueColor = "#161616"
 violetColor = "#6E6A60"
 grayColor = "#6E6A60"

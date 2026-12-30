@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -12,6 +13,7 @@ from rule_proof.settings import AgentOSSettings, RetrievalSettings
 from rule_proof.ui import components, runtime
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
+    PENALTY_VISIBLE_COUNT,
     PRESET_QUESTION_GROUPS,
     PRESET_QUESTIONS,
     RULE_EXPERT_SUGGESTIONS,
@@ -22,9 +24,9 @@ logger = logging.getLogger(__name__)
 
 RESULT_KEY = "review_result"
 QUESTION_KEY = "review_question"
-CUSTOM_QUESTION_KEY = "review_custom_question"
-CUSTOM_INPUT_KEY = "custom_question_input"
 PRESET_WIDGET_PREFIX = "preset_question:"
+PENALTY_MORE_WIDGET_KEY = "preset_question:Penalty:more"
+PENALTY_EXPANDED_KEY = "preset_question_penalty_expanded"
 CLIP_PATH_KEY = "current_clip"
 UPLOAD_KEY = "uploaded_clip"
 SCROLL_TOP_KEY = "scroll_top_next"
@@ -45,6 +47,7 @@ WIZARD_DURATION_KEY = "wizard_duration"
 CHAT_MESSAGES_KEY = "rule_expert_messages"
 CHAT_SESSION_KEY = "rule_expert_session"
 CHAT_PENDING_KEY = "rule_expert_pending"
+CHAT_PENDING_TS_KEY = "rule_expert_pending_ts"
 CHAT_RETRY_KEY = "rule_expert_retry"
 
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
@@ -59,7 +62,6 @@ class _UploadedClip(Protocol):
 
 def _init_state() -> None:
     st.session_state.setdefault(QUESTION_KEY, DEFAULT_QUESTION)
-    st.session_state.setdefault(CUSTOM_QUESTION_KEY, "")
     st.session_state.setdefault(VIEW_KEY, VIEW_LANDING)
     st.session_state.setdefault(WIZARD_STEP_KEY, STEP_CLIP)
 
@@ -79,26 +81,23 @@ def _preset_widget_key(group: str) -> str:
 
 
 def _preset_widget_keys() -> tuple[str, ...]:
-    return tuple(_preset_widget_key(group) for group in PRESET_QUESTION_GROUPS)
+    keys = tuple(_preset_widget_key(group) for group in PRESET_QUESTION_GROUPS)
+    return (*keys, PENALTY_MORE_WIDGET_KEY)
 
 
 def _clear_question_widget_keys() -> None:
-    st.session_state.pop(CUSTOM_INPUT_KEY, None)
     for key in _preset_widget_keys():
         st.session_state.pop(key, None)
 
 
 def _restore_question_inputs(question: str) -> None:
-    current_custom = str(st.session_state.get(CUSTOM_QUESTION_KEY) or "").strip()
-    from_custom = current_custom == question or question not in PRESET_QUESTIONS
-    st.session_state[QUESTION_KEY] = question
-    st.session_state[CUSTOM_QUESTION_KEY] = question if from_custom else ""
+    st.session_state[QUESTION_KEY] = question if question in PRESET_QUESTIONS else DEFAULT_QUESTION
     _clear_question_widget_keys()
 
 
 def _reset_question_state() -> None:
     st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
-    st.session_state[CUSTOM_QUESTION_KEY] = ""
+    st.session_state.pop(PENALTY_EXPANDED_KEY, None)
     _clear_question_widget_keys()
 
 
@@ -107,24 +106,9 @@ def _on_preset_change(widget_key: str) -> None:
     if not isinstance(value, str) or not value:
         return
     st.session_state[QUESTION_KEY] = value
-    st.session_state[CUSTOM_QUESTION_KEY] = ""
-    st.session_state.pop(CUSTOM_INPUT_KEY, None)
     for key in _preset_widget_keys():
         if key != widget_key:
             st.session_state.pop(key, None)
-
-
-def _on_custom_change() -> None:
-    text = str(st.session_state.get(CUSTOM_INPUT_KEY) or "").strip()
-    st.session_state[CUSTOM_QUESTION_KEY] = text
-    if text:
-        st.session_state[QUESTION_KEY] = text
-    else:
-        current = st.session_state.get(QUESTION_KEY)
-        if not isinstance(current, str) or current not in PRESET_QUESTIONS:
-            st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
-    for key in _preset_widget_keys():
-        st.session_state.pop(key, None)
 
 
 def _start_new_review() -> None:
@@ -152,11 +136,6 @@ def _edit_question() -> None:
     st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
     st.session_state[VIEW_KEY] = VIEW_CLIP
     st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _replace_clip() -> None:
-    for key in (CLIP_PATH_KEY, UPLOAD_KEY, ERROR_KEY, WIZARD_WINDOW_KEY, WIZARD_DURATION_KEY):
-        st.session_state.pop(key, None)
 
 
 def _back_to_clip() -> None:
@@ -361,10 +340,15 @@ def _chat_error(exc: Exception) -> tuple[str, str]:
     return "Rule expert error", str(exc)
 
 
+def _now_label() -> str:
+    return datetime.now().strftime("%I:%M %p").lstrip("0")
+
+
 def _start_new_chat() -> None:
     st.session_state[CHAT_MESSAGES_KEY] = []
     st.session_state[CHAT_SESSION_KEY] = runtime.new_chat_session_id()
     st.session_state.pop(CHAT_PENDING_KEY, None)
+    st.session_state.pop(CHAT_PENDING_TS_KEY, None)
     st.session_state.pop(CHAT_RETRY_KEY, None)
 
 
@@ -404,44 +388,52 @@ def _retry_message(index: int) -> None:
         return
     message.pop("error", None)
     st.session_state[CHAT_PENDING_KEY] = content
+    st.session_state[CHAT_PENDING_TS_KEY] = str(message.get("timestamp") or _now_label())
     st.session_state[CHAT_RETRY_KEY] = True
 
 
 def _render_app_bar(view: str) -> None:
-    with st.container(key="app-bar"):
-        brand_col, context_col, back_col = st.columns(
-            [2.2, 6.3, 1.5],
-            vertical_alignment="center",
-        )
-        with brand_col:
-            st.button("rule-proof", key="brand-home", type="tertiary", on_click=_go_home)
-        with context_col:
-            st.html(components.app_bar_context_html("2026 NFL Rulebook"))
-        with back_col:
-            if view != VIEW_LANDING:
-                st.button("All modes", key="all-modes", type="tertiary", on_click=_go_home)
+    with st.container(
+        key="app-bar",
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+        wrap=True,
+        gap="small",
+    ):
+        st.button("rule-proof", key="brand-home", type="tertiary", on_click=_go_home)
+        if view != VIEW_LANDING:
+            st.button("Back to modes", key="all-modes", type="tertiary", on_click=_go_home)
 
 
 def _render_landing() -> None:
     with st.container(key="landing"):
         st.html(components.landing_intro_html())
+        st.html(components.landing_facts_html())
         with st.container(key="mode-cards"):
             clip_col, expert_col = st.columns(2, gap="medium")
             with clip_col, st.container(key="mode-clip-card"):
                 st.html(
                     components.mode_card_html(
                         kind="clip",
-                        title="Clip Review",
+                        title="Evaluate your clips",
                         description=(
                             "Upload a play, crop the action window, get a cited verdict with "
                             "evidence frames."
                         ),
-                        cta="Review a clip",
+                        tags=(
+                            "Penalties",
+                            "Catches",
+                            "Fumbles",
+                            "Touchdowns",
+                            "First downs",
+                        ),
                     )
                 )
                 st.button(
-                    "Clip Review",
+                    "Evaluate a clip",
                     key="choose-clip",
+                    type="primary",
                     on_click=_open_mode,
                     args=(VIEW_CLIP,),
                 )
@@ -449,20 +441,24 @@ def _render_landing() -> None:
                 st.html(
                     components.mode_card_html(
                         kind="rule_expert",
-                        title="Rule Expert",
+                        title="Chat with the rule expert",
                         description=(
                             "Ask any NFL rule question and get an answer with rulebook citations."
                         ),
-                        cta="Ask the rulebook",
+                        tags=(
+                            "Definitions",
+                            "Exceptions",
+                            "Penalties",
+                            "Required elements",
+                        ),
                     )
                 )
                 st.button(
-                    "Rule Expert",
+                    "Ask the rulebook",
                     key="choose-rule-expert",
                     on_click=_open_mode,
                     args=(VIEW_RULE_EXPERT,),
                 )
-        st.html(components.landing_footer_html())
 
 
 def _render_chat_message(index: int, message: dict[str, object]) -> None:
@@ -470,9 +466,10 @@ def _render_chat_message(index: int, message: dict[str, object]) -> None:
     content = message.get("content")
     if role not in ("user", "assistant") or not isinstance(content, str) or not content:
         return
+    timestamp = str(message.get("timestamp") or "")
     if role == "user":
         with st.container(key=f"chat-user-{index}"):
-            st.html(components.chat_role_label_html("user"))
+            st.html(components.chat_role_label_html("user", timestamp))
             st.html(components.user_message_html(content))
         error = message.get("error")
         if isinstance(error, dict):
@@ -491,7 +488,7 @@ def _render_chat_message(index: int, message: dict[str, object]) -> None:
                 )
     else:
         with st.container(key=f"chat-assistant-{index}"):
-            st.html(components.chat_role_label_html("assistant"))
+            st.html(components.chat_role_label_html("assistant", timestamp))
             st.markdown(components.answer_markdown(content), unsafe_allow_html=True)
             sources = components.chat_sources_html(content)
             if sources:
@@ -508,9 +505,10 @@ def _render_rule_expert_suggestions() -> None:
                     if st.button(
                         suggestion,
                         key=f"rule-expert-suggestion-{offset}",
-                        width="stretch",
+                        width="stretch" if len(row) > 1 else "content",
                     ):
                         st.session_state[CHAT_PENDING_KEY] = suggestion
+                        st.session_state[CHAT_PENDING_TS_KEY] = _now_label()
                         st.session_state.pop(CHAT_RETRY_KEY, None)
                         st.rerun()
 
@@ -519,34 +517,31 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
     session_id = _chat_session_id()
     messages = _chat_messages()
 
-    with st.container(key="mode-header"):
-        title_col, action_col = st.columns([5, 1.5], vertical_alignment="center")
-        with title_col:
-            st.html(
-                components.mode_header_html(
-                    "Rule Expert",
-                    "Ask any NFL rule question for an answer with rulebook citations.",
-                )
-            )
-        with action_col:
-            st.button(
-                "New chat",
-                key="new-chat",
-                on_click=_start_new_chat,
-                width="stretch",
-            )
-
     raw_pending = st.session_state.get(CHAT_PENDING_KEY)
     pending = raw_pending.strip() if isinstance(raw_pending, str) else None
     pending = pending or None
     retrying = bool(st.session_state.get(CHAT_RETRY_KEY))
     if pending is not None and not retrying:
-        messages.append({"role": "user", "content": pending})
+        messages.append(
+            {
+                "role": "user",
+                "content": pending,
+                "timestamp": str(st.session_state.get(CHAT_PENDING_TS_KEY) or _now_label()),
+            }
+        )
     if pending is None:
         st.session_state.pop(CHAT_PENDING_KEY, None)
+        st.session_state.pop(CHAT_PENDING_TS_KEY, None)
         st.session_state.pop(CHAT_RETRY_KEY, None)
 
     with st.container(key="chat-shell"):
+        with st.container(key="chat-toolbar", horizontal=True, horizontal_alignment="right"):
+            st.button(
+                "New chat",
+                key="new-chat",
+                on_click=_start_new_chat,
+                width="content",
+            )
         with st.container(key="chat-transcript"):
             if not messages and pending is None:
                 st.html(components.chat_empty_html())
@@ -559,7 +554,11 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
                     with st.container(key=f"chat-assistant-{len(messages)}"):
                         st.html(components.chat_role_label_html("assistant"))
                         st.html(components.chat_status_html())
-            st.html(components.chat_scroll_html(), unsafe_allow_javascript=True)
+            scroll_token = f"{len(messages)}-{int(pending is not None)}-{int(retrying)}"
+            st.html(
+                components.chat_scroll_html(scroll_token),
+                unsafe_allow_javascript=True,
+            )
         with st.container(key="chat-composer"):
             prompt = st.chat_input(
                 "Ask about an NFL rule…",
@@ -575,16 +574,19 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
                 title, message = _chat_error(exc)
                 _mark_last_user_error(title, message)
                 st.session_state.pop(CHAT_PENDING_KEY, None)
+                st.session_state.pop(CHAT_PENDING_TS_KEY, None)
                 st.session_state.pop(CHAT_RETRY_KEY, None)
                 st.rerun()
             else:
-                messages.append({"role": "assistant", "content": reply})
+                messages.append({"role": "assistant", "content": reply, "timestamp": _now_label()})
                 st.session_state.pop(CHAT_PENDING_KEY, None)
+                st.session_state.pop(CHAT_PENDING_TS_KEY, None)
                 st.session_state.pop(CHAT_RETRY_KEY, None)
                 st.rerun()
 
     if prompt and prompt.strip():
         st.session_state[CHAT_PENDING_KEY] = prompt.strip()
+        st.session_state[CHAT_PENDING_TS_KEY] = _now_label()
         st.session_state.pop(CHAT_RETRY_KEY, None)
         st.rerun()
 
@@ -592,7 +594,6 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
 def _render_clip_step(retrieval: RetrievalSettings, max_window_seconds: float) -> None:
     st.html(
         components.step_header_html(
-            "01",
             "Clip",
             f"Upload a clip and crop the action window (max {max_window_seconds:g}s).",
         )
@@ -649,7 +650,7 @@ def _render_clip_step(retrieval: RetrievalSettings, max_window_seconds: float) -
                 max_window_seconds,
             )
             video_start, video_end = _video_window(preview_start, preview_end)
-            with st.container(key="clip-preview"):
+            with st.container(key="clip-preview", border=True):
                 st.video(
                     preview_data,
                     format=preview_format,
@@ -658,34 +659,40 @@ def _render_clip_step(retrieval: RetrievalSettings, max_window_seconds: float) -
                     alt=f"Preview of {clip_name}",
                 )
                 st.html(components.clip_meta_html(clip_name, clip_suffix, clip_size))
-            start_seconds, end_seconds, window_valid = _render_action_window(
-                clip_key,
-                duration,
-                max_window_seconds,
-            )
-            with st.container(
-                key="window-actions",
-                horizontal=True,
-                gap="small",
-                vertical_alignment="center",
-            ):
-                st.button(
-                    "First 15s",
-                    key="window-first-15",
-                    on_click=_set_window,
-                    args=(clip_key, 0.0, min(duration, 15.0, max_window_seconds)),
+            fits_window = duration <= max_window_seconds + 1e-6
+            if fits_window:
+                start_seconds, end_seconds = 0.0, duration
+                window_valid = True
+                st.html(components.window_summary_html(0.0, duration, duration))
+                st.caption(
+                    f"Clip is within the {max_window_seconds:g}s limit, "
+                    "so the whole clip is reviewed."
                 )
-                st.button(
-                    "Reset",
-                    key="window-reset",
-                    on_click=_set_window,
-                    args=(clip_key, 0.0, min(duration, max_window_seconds)),
+            else:
+                start_seconds, end_seconds, window_valid = _render_action_window(
+                    clip_key,
+                    duration,
+                    max_window_seconds,
                 )
-            st.button(
-                "Replace clip",
-                key="replace-clip",
-                on_click=_replace_clip,
-            )
+                with st.container(
+                    key="window-actions",
+                    horizontal=True,
+                    wrap=True,
+                    gap="small",
+                    vertical_alignment="center",
+                ):
+                    st.button(
+                        f"First {max_window_seconds:g}s",
+                        key="window-first-15",
+                        on_click=_set_window,
+                        args=(clip_key, 0.0, min(duration, max_window_seconds)),
+                    )
+                    st.button(
+                        "Reset",
+                        key="window-reset",
+                        on_click=_set_window,
+                        args=(clip_key, 0.0, min(duration, max_window_seconds)),
+                    )
             can_continue = window_valid
 
     if st.button(
@@ -727,20 +734,23 @@ def _render_clip_step(retrieval: RetrievalSettings, max_window_seconds: float) -
 
 
 def _render_question_pickers() -> str:
-    custom_saved = str(st.session_state.get(CUSTOM_QUESTION_KEY) or "")
-    if CUSTOM_INPUT_KEY not in st.session_state:
-        st.session_state[CUSTOM_INPUT_KEY] = custom_saved
     selected_presets: list[str] = []
+    stored = st.session_state.get(QUESTION_KEY)
+    stored_question = stored.strip() if isinstance(stored, str) else ""
     for group, questions in PRESET_QUESTION_GROUPS.items():
+        visible_questions = questions
+        hidden_questions: tuple[str, ...] = ()
+        if group == "Penalty" and len(questions) > PENALTY_VISIBLE_COUNT:
+            visible_questions = questions[:PENALTY_VISIBLE_COUNT]
+            hidden_questions = questions[PENALTY_VISIBLE_COUNT:]
         widget_key = _preset_widget_key(group)
         if widget_key not in st.session_state:
-            selected = st.session_state.get(QUESTION_KEY)
             st.session_state[widget_key] = (
-                selected if not custom_saved and selected in questions else None
+                stored_question if stored_question in visible_questions else None
             )
         value = st.pills(
             group,
-            questions,
+            visible_questions,
             key=widget_key,
             on_change=_on_preset_change,
             args=(widget_key,),
@@ -748,24 +758,40 @@ def _render_question_pickers() -> str:
         )
         if isinstance(value, str) and value:
             selected_presets.append(value)
-    custom_value = st.text_input(
-        "Custom question",
-        key=CUSTOM_INPUT_KEY,
-        placeholder="Ask about this clip…",
-        on_change=_on_custom_change,
-    )
-    custom = str(custom_value or "").strip()
-    if custom:
-        question = custom
-    elif selected_presets:
+        if hidden_questions:
+            expanded = bool(st.session_state.get(PENALTY_EXPANDED_KEY)) or (
+                stored_question in hidden_questions
+            )
+            if expanded:
+                st.session_state[PENALTY_EXPANDED_KEY] = True
+                if PENALTY_MORE_WIDGET_KEY not in st.session_state:
+                    st.session_state[PENALTY_MORE_WIDGET_KEY] = (
+                        stored_question if stored_question in hidden_questions else None
+                    )
+                more_value = st.pills(
+                    group,
+                    hidden_questions,
+                    key=PENALTY_MORE_WIDGET_KEY,
+                    on_change=_on_preset_change,
+                    args=(PENALTY_MORE_WIDGET_KEY,),
+                    label_visibility="collapsed",
+                    wrap=True,
+                )
+                if isinstance(more_value, str) and more_value:
+                    selected_presets.append(more_value)
+            else:
+                more_count = len(hidden_questions)
+                if st.button(
+                    f"+ {more_count} more",
+                    key="penalty-more-toggle",
+                ):
+                    st.session_state[PENALTY_EXPANDED_KEY] = True
+                    st.rerun()
+    if selected_presets:
         question = selected_presets[-1]
     else:
-        stored = st.session_state.get(QUESTION_KEY)
-        question = (
-            stored.strip() if isinstance(stored, str) and stored.strip() else DEFAULT_QUESTION
-        )
+        question = stored_question if stored_question in PRESET_QUESTIONS else DEFAULT_QUESTION
     st.session_state[QUESTION_KEY] = question
-    st.session_state[CUSTOM_QUESTION_KEY] = custom
     return question
 
 
@@ -797,14 +823,14 @@ def _render_question_step() -> None:
         st.html(components.error_html(str(error[1]), title=str(error[0])))
     st.html(
         components.step_header_html(
-            "02",
             "Question",
-            "Pick a preset or write your own question.",
+            "Pick a question about the clip.",
         )
     )
     current = st.session_state.get(CLIP_PATH_KEY)
     current_clip = current if isinstance(current, Path) and current.is_file() else None
-    question = _render_question_pickers()
+    with st.container(key="question-card", border=True):
+        question = _render_question_pickers()
     window = _wizard_window(current_clip) if current_clip is not None else None
     if current_clip is not None and window is not None:
         start, end, duration = window
@@ -824,24 +850,25 @@ def _render_question_step() -> None:
                 title="Clip missing",
             )
         )
-    back_col, review_col = st.columns([1, 2], gap="small")
-    with back_col:
-        st.button(
-            "Back",
-            key="question-back",
-            on_click=_back_to_clip,
-            width="stretch",
-        )
-    with review_col:
-        clicked = st.button(
-            "Review clip",
-            key="review-button",
-            type="primary",
-            disabled=current_clip is None or not question or window is None,
-            width="stretch",
-        )
-        if clicked and current_clip is not None and window is not None:
-            _submit_review(question, current_clip, window)
+    with st.container(key="question-actions"):
+        back_col, review_col = st.columns([1, 2], gap="small")
+        with back_col:
+            st.button(
+                "Back",
+                key="question-back",
+                on_click=_back_to_clip,
+                width="stretch",
+            )
+        with review_col:
+            clicked = st.button(
+                "Review clip",
+                key="review-button",
+                type="primary",
+                disabled=current_clip is None or not question or window is None,
+                width="stretch",
+            )
+            if clicked and current_clip is not None and window is not None:
+                _submit_review(question, current_clip, window)
 
 
 def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
@@ -928,7 +955,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
     frame_label = "frame" if frame_count == 1 else "frames"
     st.html(components.section_header_html("Evidence", f"{frame_count} sampled {frame_label}"))
     video_start, video_end = _video_window(start, end)
-    with st.container(key="clip-preview"):
+    with st.container(key="result-preview", border=True):
         st.video(
             str(outcome.clip_path),
             format=runtime.video_mime_type(outcome.clip_path),
@@ -998,7 +1025,7 @@ def _render_clip_flow(
 def main() -> None:
     """Render the rule-proof Streamlit app."""
     st.set_page_config(
-        page_title="rule-proof",
+        page_title="rule-proof | NFL Rulebook Review",
         layout="wide",
         initial_sidebar_state="collapsed",
     )
@@ -1012,17 +1039,19 @@ def main() -> None:
     with st.container(key="page"):
         _render_app_bar(view)
         if view == VIEW_CLIP:
-            _render_clip_flow(
-                settings.retrieval,
-                settings.agentos,
-                settings.video.max_window_seconds,
-            )
+            with st.container(key="clip-flow"):
+                _render_clip_flow(
+                    settings.retrieval,
+                    settings.agentos,
+                    settings.video.max_window_seconds,
+                )
         elif view == VIEW_RULE_EXPERT:
             _render_rule_expert(settings.agentos)
         else:
             _render_landing()
         if scroll_top:
             st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
+        st.html(components.footer_html(__version__))
 
 
 main()

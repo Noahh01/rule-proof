@@ -257,7 +257,7 @@ def test_llm_settings_define_sampling_defaults() -> None:
     assert settings.clip_observer.temperature == 0.2
     assert settings.clip_query_planner.temperature == 0.3
     assert settings.clip_verdict.temperature == 0.2
-    assert settings.clip_verdict.reasoning == "medium"
+    assert settings.clip_verdict.reasoning == "default"
     assert settings.timeout_seconds == 120.0
     assert settings.retries == 2
     assert settings.delay_between_retries == 1.0
@@ -274,7 +274,7 @@ def test_chat_model_service_configures_verdict_reasoning() -> None:
         reasoning=verdict.reasoning,
     )
 
-    assert model.extra_body == {"reasoning": {"effort": "medium"}}
+    assert model.extra_body is None
 
 
 def test_chat_model_service_reuses_client_per_model_and_temperature() -> None:
@@ -295,9 +295,9 @@ def test_llm_settings_load_default_models_from_yaml() -> None:
     settings = Settings(_env_file=None, llm=LLMSettings(_env_file=None))
 
     assert settings.llm.clip_observer.model == "qwen/qwen4-max"
-    assert settings.llm.clip_query_planner.model == "nvidia/nemotron-3.5-super-vl:free"
-    assert settings.llm.clip_verdict.model == "nvidia/nemotron-3.5-super-vl:free"
-    assert settings.llm.rule_expert.model == "qwen/qwen4-max"
+    assert settings.llm.clip_query_planner.model == "qwen/qwen4-35b-a3b"
+    assert settings.llm.clip_verdict.model == "qwen/qwen4-35b-a3b"
+    assert settings.llm.rule_expert.model == "qwen/qwen4-35b-a3b"
 
 
 def test_llm_settings_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
