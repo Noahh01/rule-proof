@@ -1,14 +1,17 @@
 from pathlib import Path
 
 import lancedb
+import pyarrow as pa
 import pytest
 
 from rule_proof.retrieval.embeddings import VECTOR_DIM
 from rule_proof.retrieval.query import (
     SearchHit,
     expand_neighbors,
+    load_documents,
     rerank_hits,
     search_chunks,
+    search_chunks_multi,
 )
 from rule_proof.retrieval.service import RetrievalService
 from rule_proof.services.storage import (
@@ -87,7 +90,14 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
         ],
     )
 
-    hits = search_chunks(lancedb.connect(tmp_path), "hip-drop", vector_a, limit=2)
+    db = lancedb.connect(tmp_path)
+    hits = search_chunks(
+        db,
+        "hip-drop",
+        vector_a,
+        documents=load_documents(db),
+        limit=2,
+    )
 
     assert [hit.chunk_id for hit in hits] == [0, 1]
     assert hits[0].source_file == "doc.pdf"
@@ -96,32 +106,135 @@ def test_search_chunks_uses_hybrid_search(tmp_path: Path) -> None:
     assert hits[0].relevance_score >= hits[1].relevance_score
 
 
-def test_search_chunks_reads_reingested_document_metadata(tmp_path: Path) -> None:
-    vector = [1.0] + [0.0] * (VECTOR_DIM - 1)
+def _candidate_table(rows: list[tuple[int, str, int]]) -> pa.Table:
+    return pa.table(
+        {
+            "chunk_id": [row[0] for row in rows],
+            "doc_id": [row[1] for row in rows],
+            "page_start": [1] * len(rows),
+            "page_end": [1] * len(rows),
+            "text": [f"text {row[0]}" for row in rows],
+            "vector": [[0.0]] * len(rows),
+            "_rowid": [row[2] for row in rows],
+            "_relevance_score": [0.0] * len(rows),
+        }
+    )
+
+
+def test_search_chunks_multi_fuses_ranks_and_deduplicates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    vector = [0.0] * VECTOR_DIM
     write_documents(tmp_path, [_document()])
-    write_chunks(tmp_path, [_record(0, "hip-drop tackle rule", vector)])
+    write_chunks(
+        tmp_path,
+        [_record(index, f"text {index}", vector) for index in range(3)],
+    )
+    tables = {
+        "query one": _candidate_table([(0, "doc", 10), (1, "doc", 11), (2, "doc", 12)]),
+        "query two": _candidate_table([(2, "doc", 12), (0, "doc", 10), (1, "doc", 11)]),
+    }
+    monkeypatch.setattr(
+        "rule_proof.retrieval.query._hybrid_table",
+        lambda table, text, vector, *, limit: tables[text],
+    )
     db = lancedb.connect(tmp_path)
 
-    search_chunks(db, "hip-drop", vector, limit=1)
-    write_documents(tmp_path, [_document("new-doc")])
-    write_chunks(tmp_path, [_record(0, "hip-drop tackle rule", vector, doc_id="new-doc")])
+    hits = search_chunks_multi(
+        db,
+        ["query one", "query two"],
+        [vector, vector],
+        documents=load_documents(db),
+        limit=3,
+    )
 
-    hits = search_chunks(db, "hip-drop", vector, limit=1)
+    assert [hit.chunk_id for hit in hits] == [0, 2, 1]
+    assert hits[0].relevance_score > hits[1].relevance_score > hits[2].relevance_score
 
-    assert hits[0].doc_id == "new-doc"
+
+def test_search_chunks_multi_keeps_same_chunk_id_from_different_documents(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    vector = [0.0] * VECTOR_DIM
+    write_documents(tmp_path, [_document(), _document("other", source_file="other.pdf")])
+    write_chunks(
+        tmp_path,
+        [
+            _record(0, "doc text", vector),
+            _record(0, "other text", vector, doc_id="other"),
+        ],
+    )
+    tables = [
+        _candidate_table([(0, "doc", 1)]),
+        _candidate_table([(0, "other", 2)]),
+    ]
+    monkeypatch.setattr(
+        "rule_proof.retrieval.query._hybrid_table",
+        lambda table, text, vector, *, limit: tables.pop(0),
+    )
+    db = lancedb.connect(tmp_path)
+
+    hits = search_chunks_multi(
+        db,
+        ["query one", "query two"],
+        [vector, vector],
+        documents=load_documents(db),
+        limit=2,
+    )
+
+    assert {(hit.doc_id, hit.chunk_id) for hit in hits} == {("doc", 0), ("other", 0)}
+    assert len(hits) == 2
+
+
+def test_retrieval_service_loads_documents_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_documents(tmp_path, [_document()])
+    calls: list[object] = []
+    original = load_documents
+
+    def counting_load(db: lancedb.DBConnection) -> dict[str, DocumentRecord]:
+        calls.append(db)
+        return original(db)
+
+    monkeypatch.setattr("rule_proof.retrieval.service.load_documents", counting_load)
+    service = RetrievalService(RetrievalSettings(_env_file=None, db_path=tmp_path))
+
+    assert service._documents_map() is service._documents_map()
+    assert len(calls) == 1
 
 
 def test_search_chunks_requires_ingested_table(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="run ingest"):
-        search_chunks(lancedb.connect(tmp_path), "query", [0.0] * VECTOR_DIM, limit=5)
+        search_chunks(
+            lancedb.connect(tmp_path),
+            "query",
+            [0.0] * VECTOR_DIM,
+            documents={},
+            limit=5,
+        )
 
 
 def test_search_chunks_requires_document_metadata(tmp_path: Path) -> None:
     vector = [0.0] * VECTOR_DIM
     write_chunks(tmp_path, [_record(0, "rule text", vector)])
 
+    with pytest.raises(ValueError, match="Missing document metadata"):
+        search_chunks(
+            lancedb.connect(tmp_path),
+            "rule",
+            vector,
+            documents={},
+            limit=5,
+        )
+
+
+def test_load_documents_requires_documents_table(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="documents"):
-        search_chunks(lancedb.connect(tmp_path), "rule", vector, limit=5)
+        load_documents(lancedb.connect(tmp_path))
 
 
 def _hit(
@@ -172,7 +285,14 @@ def test_expand_neighbors_adds_adjacent_chunks_for_top_hits_only(tmp_path: Path)
         _hit(3, 0.4),
     ]
 
-    expanded = expand_neighbors(lancedb.connect(tmp_path), hits, limit=1, window=1)
+    db = lancedb.connect(tmp_path)
+    expanded = expand_neighbors(
+        db,
+        hits,
+        documents=load_documents(db),
+        limit=1,
+        window=1,
+    )
 
     assert [hit.chunk_id for hit in expanded] == [1, 2, 3]
     assert expanded[0].is_neighbor
@@ -185,4 +305,13 @@ def test_expand_neighbors_adds_adjacent_chunks_for_top_hits_only(tmp_path: Path)
 def test_expand_neighbors_disabled_returns_ranked_hits(tmp_path: Path) -> None:
     hits = [_hit(2, 0.9)]
 
-    assert expand_neighbors(lancedb.connect(tmp_path), hits, limit=1, window=0) == hits
+    assert (
+        expand_neighbors(
+            lancedb.connect(tmp_path),
+            hits,
+            documents={},
+            limit=1,
+            window=0,
+        )
+        == hits
+    )

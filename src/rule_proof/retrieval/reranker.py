@@ -72,7 +72,7 @@ class Reranker:
         pairs = [(query, text) for query in queries for text in texts]
         scores = self.model.predict(
             pairs,
-            batch_size=20,
+            batch_size=15,
             show_progress_bar=False,
         )
         width = len(texts)

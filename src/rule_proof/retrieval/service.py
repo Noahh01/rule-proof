@@ -1,9 +1,16 @@
 import lancedb
 
 from rule_proof.retrieval.embeddings import Embedder
-from rule_proof.retrieval.multi_query import merge_query_hits
-from rule_proof.retrieval.query import SearchHit, expand_neighbors, rerank_hits, search_chunks
+from rule_proof.retrieval.query import (
+    SearchHit,
+    expand_neighbors,
+    load_documents,
+    rerank_hits,
+    search_chunks,
+    search_chunks_multi,
+)
 from rule_proof.retrieval.reranker import Reranker
+from rule_proof.services.storage import DocumentRecord
 from rule_proof.settings import RetrievalSettings
 
 
@@ -32,12 +39,19 @@ class RetrievalService:
         self._embedder = embedder
         self._reranker = reranker
         self._db: lancedb.DBConnection | None = None
+        self._documents: dict[str, DocumentRecord] | None = None
 
     def _connection(self) -> lancedb.DBConnection:
         """Return a lazily opened LanceDB connection."""
         if self._db is None:
             self._db = lancedb.connect(self._settings.db_path)
         return self._db
+
+    def _documents_map(self) -> dict[str, DocumentRecord]:
+        """Return document metadata loaded once from the store."""
+        if self._documents is None:
+            self._documents = load_documents(self._connection())
+        return self._documents
 
     def _get_embedder(self) -> Embedder:
         """Return the lazily loaded embedder."""
@@ -68,7 +82,13 @@ class RetrievalService:
             Fused hits in descending relevance order.
         """
         vector = self._get_embedder().encode_query(question)
-        return search_chunks(self._connection(), question, vector, limit=limit)
+        return search_chunks(
+            self._connection(),
+            question,
+            vector,
+            documents=self._documents_map(),
+            limit=limit,
+        )
 
     def rerank(self, question: str, hits: list[SearchHit], *, limit: int) -> list[SearchHit]:
         """Score and order candidate hits with the cross-encoder.
@@ -125,7 +145,12 @@ class RetrievalService:
         ranked = self.rerank(question, candidates, limit=limit)
         if neighbor_hits == 0:
             return ranked
-        return expand_neighbors(self._connection(), ranked, limit=neighbor_hits)
+        return expand_neighbors(
+            self._connection(),
+            ranked,
+            documents=self._documents_map(),
+            limit=neighbor_hits,
+        )
 
     def query(self, question: str) -> list[SearchHit]:
         """Retrieve, rerank, and neighbor-expand chunks for one question.
@@ -156,11 +181,16 @@ class RetrievalService:
             NoRulebookResultsError: If all queries return no chunks.
         """
         candidate_limit = max(self._settings.candidate_limit, self._settings.limit)
-        query_hits = [self.search(query, limit=candidate_limit) for query in queries]
-        merged = merge_query_hits(query_hits)
-        if not merged:
+        vectors = self._get_embedder().encode_queries(queries)
+        candidates = search_chunks_multi(
+            self._connection(),
+            queries,
+            vectors,
+            documents=self._documents_map(),
+            limit=candidate_limit,
+        )
+        if not candidates:
             raise NoRulebookResultsError("No rulebook results found")
-        candidates = merged[:candidate_limit]
         top_hits = self.rerank_for_all_queries(
             candidates,
             queries,
@@ -168,4 +198,9 @@ class RetrievalService:
         )
         if self._settings.neighbor_hits == 0:
             return top_hits
-        return expand_neighbors(self._connection(), top_hits, limit=self._settings.neighbor_hits)
+        return expand_neighbors(
+            self._connection(),
+            top_hits,
+            documents=self._documents_map(),
+            limit=self._settings.neighbor_hits,
+        )

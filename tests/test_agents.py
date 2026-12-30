@@ -21,7 +21,6 @@ from rule_proof.agents.models import (
     ClipVerdict,
 )
 from rule_proof.retrieval.context import format_context
-from rule_proof.retrieval.multi_query import merge_query_hits
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.service import NoRulebookResultsError, RetrievalService
 from rule_proof.services.llm import ChatModelService
@@ -304,21 +303,6 @@ def test_agent_model_settings_requires_model() -> None:
         AgentModelSettings(model="", temperature=0.2, timeout_seconds=60)
 
 
-def test_merge_query_hits_fuses_ranks_and_deduplicates() -> None:
-    first = [_hit(0, score=0.9), _hit(1, score=0.8)]
-    second = [_hit(1, score=0.7), _hit(2, score=0.6)]
-
-    merged = merge_query_hits([first, second])
-
-    assert [hit.chunk_id for hit in merged] == [1, 0, 2]
-
-
-def test_merge_query_hits_keeps_same_chunk_id_from_different_documents() -> None:
-    merged = merge_query_hits([[_hit(0)], [_hit(0, doc_id="other")]])
-
-    assert [(hit.doc_id, hit.chunk_id) for hit in merged] == [("doc", 0), ("other", 0)]
-
-
 class _FakeEmbedder:
     def __init__(self) -> None:
         self.batches: list[list[str]] = []
@@ -335,19 +319,20 @@ def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    search_calls: list[tuple[str, int]] = []
+    search_calls: list[tuple[list[str], int]] = []
     rerank_calls: list[tuple[list[int], list[str], int]] = []
     expanded_calls: list[list[int]] = []
 
     def fake_search(
-        self: RetrievalService,
-        query: str,
-        vector: list[float],
+        db: object,
+        queries: list[str],
+        vectors: list[list[float]],
         *,
+        documents: object,
         limit: int,
     ) -> list[SearchHit]:
-        search_calls.append((query, limit))
-        return [_hit(len(search_calls), page=33)]
+        search_calls.append((list(queries), limit))
+        return [_hit(1, page=33), _hit(2, page=33)]
 
     def fake_rerank_for_all_queries(
         self: RetrievalService,
@@ -368,7 +353,7 @@ def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
         return hits
 
     embedder = _FakeEmbedder()
-    monkeypatch.setattr(RetrievalService, "_search_with_vector", fake_search)
+    monkeypatch.setattr("rule_proof.retrieval.service.search_chunks_multi", fake_search)
     monkeypatch.setattr(RetrievalService, "_documents_map", lambda self: {})
     monkeypatch.setattr(
         RetrievalService,
@@ -384,7 +369,7 @@ def test_retrieval_service_retrieves_each_query_reranks_once_and_expands(
     hits = service.retrieve(["query one", "query two"])
 
     assert embedder.batches == [["query one", "query two"]]
-    assert search_calls == [("query one", 20), ("query two", 20)]
+    assert search_calls == [(["query one", "query two"], 15)]
     assert rerank_calls == [([1, 2], ["query one", "query two"], 5)]
     assert expanded_calls == [[1, 2]]
     assert [hit.chunk_id for hit in hits] == [1, 2]
@@ -415,20 +400,22 @@ def test_retrieval_service_reranks_fused_pool_across_queries(
         _hit(201, text="q2 chunk 201"),
         _hit(99, text="target chunk"),
     ]
-    responses = {"query one": q1_hits, "query two": q2_hits}
-    search_calls: list[tuple[str, int]] = []
+    candidates = q1_hits + [hit for hit in q2_hits if hit.chunk_id != 99]
+    search_calls: list[tuple[list[str], int]] = []
 
     def fake_search(
-        self: RetrievalService,
-        query: str,
-        vector: list[float],
+        db: object,
+        queries: list[str],
+        vectors: list[list[float]],
         *,
+        documents: object,
         limit: int,
     ) -> list[SearchHit]:
-        search_calls.append((query, limit))
-        return responses[query]
+        search_calls.append((list(queries), limit))
+        return candidates
 
-    monkeypatch.setattr(RetrievalService, "_search_with_vector", fake_search)
+    monkeypatch.setattr("rule_proof.retrieval.service.search_chunks_multi", fake_search)
+    monkeypatch.setattr(RetrievalService, "_documents_map", lambda self: {})
     reranker = RecordingReranker()
     settings = RetrievalSettings(
         _env_file=None,
@@ -443,7 +430,7 @@ def test_retrieval_service_reranks_fused_pool_across_queries(
 
     hits = service.retrieve(["query one", "query two"])
 
-    assert search_calls == [("query one", 20), ("query two", 20)]
+    assert search_calls == [(["query one", "query two"], 15)]
     assert len(reranker.calls) == 1
     queries, texts = reranker.calls[0]
     assert queries == ["query one", "query two"]
@@ -457,10 +444,10 @@ def test_retrieval_service_raises_when_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        RetrievalService,
-        "_search_with_vector",
-        lambda self, query, vector, *, limit: [],
+        "rule_proof.retrieval.service.search_chunks_multi",
+        lambda *args, **kwargs: [],
     )
+    monkeypatch.setattr(RetrievalService, "_documents_map", lambda self: {})
     service = RetrievalService(
         RetrievalSettings(_env_file=None, db_path=tmp_path),
         embedder=_FakeEmbedder(),  # type: ignore[arg-type]

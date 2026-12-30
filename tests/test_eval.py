@@ -407,6 +407,7 @@ def test_run_eval_scores_cases_with_no_hits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("rule_proof.retrieval.service.search_chunks", lambda *args, **kwargs: [])
+    monkeypatch.setattr("rule_proof.retrieval.service.load_documents", lambda db: {})
 
     class _FakeEmbedder:
         def encode_query(self, text: str) -> list[float]:

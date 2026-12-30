@@ -106,6 +106,13 @@ Open **<http://localhost:8501>**. Ctrl-C stops the backend and UI together.
 > downloads the local embedding and reranker models from Hugging Face. This can
 > take a few minutes. After that, retrieval stays local.
 
+> **Performance note:** this project was primarily developed and tested on a
+> machine with an NVIDIA GeForce RTX 5060 Laptop GPU (8 GB VRAM). It still runs
+> on CPU-only machines, but local embedding and reranking — and first-time
+> ingestion — can be much slower there. On slower CPUs, retrieval plus model
+> calls can approach the configured timeouts (`llm.*.timeout_seconds` and
+> `agentos.timeout_seconds` in `config.yaml`); raise them if needed.
+
 ---
 
 ## Using the app

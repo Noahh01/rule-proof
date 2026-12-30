@@ -58,6 +58,26 @@ class Embedder:
         )
         return vectors.tolist()
 
+    def encode_queries(self, texts: list[str]) -> list[list[float]]:
+        """Encode search queries into normalized vectors.
+
+        Args:
+            texts: Query texts.
+
+        Returns:
+            One normalized query embedding vector per input text.
+        """
+        if not texts:
+            return []
+        vectors = self.model.encode(
+            texts,
+            batch_size=32,
+            prompt_name="web_search_query",
+            normalize_embeddings=True,
+            show_progress_bar=False,
+        )
+        return vectors.tolist()
+
     def encode_query(self, text: str) -> list[float]:
         """Encode a search query into a normalized vector.
 
@@ -67,10 +87,4 @@ class Embedder:
         Returns:
             Normalized query embedding vector.
         """
-        vectors = self.model.encode(
-            [text],
-            prompt_name="web_search_query",
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )
-        return vectors[0].tolist()
+        return self.encode_queries([text])[0]

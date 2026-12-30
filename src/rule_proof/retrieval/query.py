@@ -1,6 +1,8 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 import lancedb
+import pyarrow as pa
 from lancedb.rerankers import RRFReranker
 from lancedb.table import Table
 
@@ -43,32 +45,70 @@ def _table(db: lancedb.DBConnection) -> Table:
     return db.open_table(TABLE_NAME)
 
 
-def _load_documents(
-    db: lancedb.DBConnection,
-    doc_ids: set[str],
-) -> dict[str, DocumentRecord]:
-    """Load source document metadata for the requested document IDs.
+def load_documents(db: lancedb.DBConnection) -> dict[str, DocumentRecord]:
+    """Load all source document metadata from the documents table.
 
     Args:
         db: Open LanceDB connection.
-        doc_ids: Document identifiers to resolve.
 
     Returns:
         Mapping of document ID to its document record.
 
     Raises:
-        ValueError: If the documents table is missing or a document is not found.
+        ValueError: If the documents table is missing.
     """
-    if not doc_ids:
-        return {}
     if DOCUMENTS_TABLE not in db.list_tables().tables:
         raise ValueError(f"No {DOCUMENTS_TABLE!r} table in database; run ingest first.")
     rows = db.open_table(DOCUMENTS_TABLE).to_arrow().to_pylist()
-    documents = {str(row["doc_id"]): DocumentRecord.model_validate(row) for row in rows}
-    missing = doc_ids - documents.keys()
-    if missing:
-        raise ValueError(f"Missing document metadata for: {', '.join(sorted(missing))}")
-    return {doc_id: documents[doc_id] for doc_id in doc_ids}
+    return {str(row["doc_id"]): DocumentRecord.model_validate(row) for row in rows}
+
+
+def _document(documents: dict[str, DocumentRecord], doc_id: str) -> DocumentRecord:
+    """Return one document's metadata or raise if it is missing."""
+    document = documents.get(doc_id)
+    if document is None:
+        raise ValueError(f"Missing document metadata for: {doc_id}")
+    return document
+
+
+def _hybrid_table(
+    table: Table,
+    text: str,
+    vector: list[float],
+    *,
+    limit: int,
+) -> pa.Table:
+    """Return hybrid-search candidates with row ids and hit columns."""
+    return (
+        table.search(query_type="hybrid")
+        .vector(vector)
+        .text(text)
+        .distance_type("cosine")
+        .rerank(RRFReranker())
+        .with_row_id(True)
+        .limit(limit)
+        .to_arrow()
+    )
+
+
+def _hit_from_row(
+    row: Mapping[str, object],
+    documents: dict[str, DocumentRecord],
+) -> SearchHit:
+    """Convert a search result row to a hit with document metadata."""
+    doc_id = str(row["doc_id"])
+    document = _document(documents, doc_id)
+    return SearchHit(
+        chunk_id=int(row["chunk_id"]),
+        doc_id=doc_id,
+        page_start=int(row["page_start"]),
+        page_end=int(row["page_end"]),
+        title=document.title,
+        source_file=document.source_file,
+        source_path=document.source_path,
+        text=str(row["text"]),
+        relevance_score=float(row["_relevance_score"]),
+    )
 
 
 def search_chunks(
@@ -76,6 +116,7 @@ def search_chunks(
     text: str,
     vector: list[float],
     *,
+    documents: dict[str, DocumentRecord],
     limit: int,
 ) -> list[SearchHit]:
     """Run LanceDB hybrid keyword and vector search over the chunks table.
@@ -84,42 +125,52 @@ def search_chunks(
         db: Open LanceDB connection.
         text: Keyword query text for full-text search.
         vector: Query embedding vector for vector search.
+        documents: Source document metadata by document ID.
         limit: Maximum number of hits to return.
 
     Returns:
         Fused hits in descending relevance order.
 
     Raises:
-        ValueError: If the chunks table has not been ingested yet.
+        ValueError: If the chunks table has not been ingested yet or metadata is missing.
+    """
+    rows = _hybrid_table(_table(db), text, vector, limit=limit).to_pylist()
+    return [_hit_from_row(row, documents) for row in rows]
+
+
+def search_chunks_multi(
+    db: lancedb.DBConnection,
+    queries: list[str],
+    vectors: list[list[float]],
+    *,
+    documents: dict[str, DocumentRecord],
+    limit: int,
+) -> list[SearchHit]:
+    """Run hybrid search for several queries and fuse the results with RRF.
+
+    Args:
+        db: Open LanceDB connection.
+        queries: Query texts for full-text search.
+        vectors: Query embedding vectors aligned with queries.
+        documents: Source document metadata by document ID.
+        limit: Maximum number of fused hits to return.
+
+    Returns:
+        Deduplicated hits in fused reciprocal-rank order.
+
+    Raises:
+        ValueError: If the chunks table has not been ingested yet or metadata is missing.
     """
     table = _table(db)
-    rows = (
-        table.search(query_type="hybrid")
-        .vector(vector)
-        .text(text)
-        .distance_type("cosine")
-        .rerank(RRFReranker())
-        .limit(limit)
-        .to_list()
-    )
-    documents = _load_documents(
-        db,
-        {str(row["doc_id"]) for row in rows},
-    )
-    return [
-        SearchHit(
-            chunk_id=int(row["chunk_id"]),
-            doc_id=str(row["doc_id"]),
-            page_start=int(row["page_start"]),
-            page_end=int(row["page_end"]),
-            title=documents[str(row["doc_id"])].title,
-            source_file=documents[str(row["doc_id"])].source_file,
-            source_path=documents[str(row["doc_id"])].source_path,
-            text=str(row["text"]),
-            relevance_score=float(row["_relevance_score"]),
-        )
-        for row in rows
+    tables = [
+        _hybrid_table(table, query, vector, limit=limit).drop(["vector", "_relevance_score"])
+        for query, vector in zip(queries, vectors, strict=True)
     ]
+    tables = [result for result in tables if result.num_rows]
+    if not tables:
+        return []
+    rows = RRFReranker().rerank_multivector(tables, deduplicate=True).to_pylist()[:limit]
+    return [_hit_from_row(row, documents) for row in rows]
 
 
 def rerank_hits(
@@ -166,6 +217,7 @@ def expand_neighbors(
     db: lancedb.DBConnection,
     hits: list[SearchHit],
     *,
+    documents: dict[str, DocumentRecord],
     limit: int,
     window: int = 1,
 ) -> list[SearchHit]:
@@ -174,6 +226,7 @@ def expand_neighbors(
     Args:
         db: Open LanceDB connection.
         hits: Ranked hits to expand.
+        documents: Source document metadata by document ID.
         limit: Number of top-ranked hits to expand.
         window: Number of chunks before and after each expanded hit.
 
@@ -212,17 +265,13 @@ def expand_neighbors(
         )
         .to_list()
     )
-    documents = _load_documents(
-        db,
-        {str(row["doc_id"]) for row in rows},
-    )
     expanded = {(hit.doc_id, hit.chunk_id): hit for hit in hits}
     for row in rows:
         doc_id = str(row["doc_id"])
         chunk_id = int(row["chunk_id"])
         if (doc_id, chunk_id) in expanded:
             continue
-        document = documents[doc_id]
+        document = _document(documents, doc_id)
         expanded[(doc_id, chunk_id)] = SearchHit(
             chunk_id=chunk_id,
             doc_id=doc_id,

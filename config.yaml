@@ -19,7 +19,7 @@ llm:
 retrieval:
   db_path: data/lancedb
   limit: 5
-  candidate_limit: 20
+  candidate_limit: 15
   neighbor_hits: 2
   embedding_model: microsoft/harrier-oss-v1-0.6b
   reranker_model: BAAI/bge-reranker-v2-m3
