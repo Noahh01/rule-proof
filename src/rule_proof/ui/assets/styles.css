@@ -1,4 +1,7 @@
 :root {
+  --rp-page-max: 1600px;
+  --rp-clip-max: 1120px;
+  --rp-chat-max: 1120px;
   --rp-canvas: #f7f5ef;
   --rp-surface: #ffffff;
   --rp-border: #ddd8cc;
@@ -27,8 +30,9 @@ body,
 }
 
 [data-testid="stMainBlockContainer"] {
-  max-width: 1120px;
-  padding: 1rem 1.25rem 3rem;
+  max-width: var(--rp-page-max);
+  margin-inline: auto;
+  padding: clamp(0.75rem, 1.5vw, 1.5rem) clamp(0.75rem, 2vw, 2rem) 3rem;
 }
 
 .stApp h1,
@@ -44,7 +48,7 @@ body,
 }
 
 .st-key-page {
-  max-width: 1120px;
+  max-width: var(--rp-page-max);
   margin-inline: auto;
 }
 
@@ -242,10 +246,10 @@ body,
 }
 
 .rp-hero__title {
-  max-width: 640px;
+  max-width: clamp(640px, 50vw, 960px);
   margin: 0 0 0.9rem;
   color: var(--rp-ink);
-  font-size: clamp(2rem, 1.35rem + 2.4vw, 3.15rem);
+  font-size: clamp(2rem, 1.5rem + 2vw, 3.75rem);
   font-weight: 650;
   line-height: 1.06;
   letter-spacing: -0.04em;
@@ -257,15 +261,15 @@ body,
 }
 
 .rp-hero__sub {
-  max-width: 540px;
+  max-width: clamp(540px, 42vw, 760px);
   margin: 0;
   color: var(--rp-muted);
-  font-size: 1rem;
+  font-size: clamp(1rem, 0.95rem + 0.2vw, 1.12rem);
   line-height: 1.55;
 }
 
 .rp-hero__privacy {
-  max-width: 540px;
+  max-width: clamp(540px, 42vw, 760px);
   margin: 0.9rem 0 0;
   color: var(--rp-muted);
   font-size: 0.78rem;
@@ -563,12 +567,12 @@ body,
 /* Wizard */
 .st-key-clip-flow {
   width: 100%;
-  max-width: 880px;
+  max-width: var(--rp-clip-max);
   margin: 0 auto;
 }
 
 .st-key-clip-flow:has(.rp-loading) {
-  max-width: 1120px;
+  max-width: var(--rp-page-max);
 }
 
 .rp-stepper {
@@ -741,7 +745,7 @@ body,
 .st-key-clip-preview video {
   display: block;
   width: 100%;
-  max-width: 680px;
+  max-width: min(100%, 960px);
   height: auto;
   margin: 0 auto;
   border-radius: 6px;
@@ -1429,7 +1433,7 @@ body,
 
 /* Chat */
 .st-key-chat-shell {
-  max-width: 960px;
+  max-width: var(--rp-chat-max);
   margin: 0 auto;
   padding: 1rem;
   border: 1px solid var(--rp-border);
@@ -1723,6 +1727,12 @@ body,
   }
   50% {
     opacity: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .st-key-mode-cards [data-testid="stHorizontalBlock"] {
+    flex-direction: column;
   }
 }
 
