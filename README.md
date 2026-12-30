@@ -1,13 +1,14 @@
 # rule-proof
 
-**Rulebook-grounded clip review for NFL plays using retrieval-augmented generation (RAG), with cited verdicts.**
+**Upload a play. Ask a rules question. Get a verdict backed by the official rulebook — with page citations, sampled evidence frames, and a shareable HTML report.**
 
-> Upload a play, ask a rules question, and get a verdict backed by the official
-> rulebook pages that support it.
+![Clip review flow ending in a cited HTML report](docs/report-flow.gif)
 
-`rule-proof` ingests a rulebook PDF into a local LanceDB store, retrieves the
-relevant rule passages for a clip, and runs an Agno workflow to produce a cited
-verdict. It ships as a Streamlit UI backed by a local AgentOS API.
+`rule-proof` is a local-first RAG app for football play review. It ingests the
+official rulebook PDF into a local LanceDB store, runs an Agno workflow over
+sampled clip frames, and returns a verdict grounded in retrieved rule text with
+citations. It ships as a Streamlit UI backed by a local AgentOS API, plus a
+chat-based rule expert.
 
 ---
 
@@ -129,6 +130,8 @@ pick a preset question, and review:
 
 ### Rule expert
 
+![Rule expert chat flow](docs/rule-expert-flow.gif)
+
 Ask rules questions in a chat backed by the rulebook. Answers include page
 citations, and chat memory stays within the current conversation until you
 start a **New chat**.
@@ -159,6 +162,9 @@ use `__`, like `LLM_CLIP_OBSERVER__MODEL`. Override one value without editing
 ```bash
 RETRIEVAL_DB_PATH=data/my-lancedb AGENTOS_PORT=8888 uv run rule-proof
 ```
+
+<details>
+<summary>All settings</summary>
 
 ### LLM (`llm:` / `LLM_*`)
 
@@ -248,8 +254,10 @@ Thresholds used by `rule-proof-eval`:
 | `clip_min_verdict_accuracy` | Minimum clip verdict-label accuracy |
 | `clip_min_citation_recall` | Minimum clip reason citation recall |
 | `clip_min_frame_alignment` | Minimum evidence-frame alignment rate |
-| `rule_expert_min_pass_rate` | Minimum Rule Expert eval pass rate |
-| `rule_expert_min_citation_recall` | Minimum Rule Expert citation recall |
+| `rule_expert_min_pass_rate` | Minimum rule-expert eval pass rate |
+| `rule_expert_min_citation_recall` | Minimum rule-expert citation recall |
+
+</details>
 
 ---
 
@@ -280,9 +288,10 @@ curl -X POST http://127.0.0.1:7777/agents/rule-expert/runs \
 
 ---
 
-## Evaluate
+## Evaluation
 
-Run the evaluation suites with thresholds from `eval:` in `config.yaml`:
+Run the evaluation suites with thresholds from `eval:` in
+[`config.yaml`](config.yaml):
 
 ```bash
 uv run rule-proof-eval --only retrieval
@@ -291,8 +300,8 @@ uv run rule-proof-eval --only rule-expert
 uv run rule-proof-eval
 ```
 
-The CLI exits nonzero when a configured threshold fails and supports
-`--json` for machine-readable output.
+The CLI exits nonzero when a configured threshold fails and supports `--json`
+for machine-readable output.
 
 - **Retrieval** (`evals/nfl_rulebook.yaml`): offline/local graded nDCG,
   expected-page recall, MRR, candidate recall, and RRF-vs-rerank comparison
@@ -301,18 +310,17 @@ The CLI exits nonzero when a configured threshold fails and supports
   local clips — verdict-label match, citation precision/recall, and
   evidence-frame alignment. With `clip_min_verdict_accuracy: 0.80`, one miss
   fails the suite; this is not a statistical benchmark.
-- **Rule Expert** (`evals/rule_expert.yaml`): live-LLM suite checking citation
+- **Rule expert** (`evals/rule_expert.yaml`): live-LLM suite checking citation
   precision/recall/validity, heuristic case-insensitive required-term matching,
   and heuristic abstention detection on unanswerable questions. Each question
   uses a fresh agent, so multi-turn chat memory is not evaluated.
 
-Citation checks require bracketed citations such as `[2026 NFL Rulebook p. 33]`
-or `[2026 NFL Rulebook pp. 33-35]`, and validate cited pages against the
-ingested rulebook in LanceDB. Clip eval cases point at the local clips under
-`data/clips/` (not committed). Update `evals/clip_review.yaml` whenever you add
-or relabel a test clip. No LLM judge is used. The eval package lives in
-`src/rule_proof/eval/` and local retrieval models use CUDA/MPS automatically
-when available, falling back to CPU.
+Citation checks require bracketed citations such as
+`[2026 NFL Rulebook p. 33]` or `[2026 NFL Rulebook pp. 33-35]`, and validate
+cited pages against the ingested rulebook in LanceDB. Clip eval cases point at
+the local clips under `data/clips/` (not committed). Update
+`evals/clip_review.yaml` whenever you add or relabel a test clip. No LLM judge
+is used.
 
 ---
 
@@ -324,8 +332,31 @@ uv run ruff format --check .
 uv run pytest
 ```
 
-Please do not commit `*.pdf`, video clips, `.env`, credentials, or local files
-under `data/`.
+Browser UI tests use Playwright and skip when Chromium is unavailable; install
+the browser with `uv run playwright install chromium`.
+
+### Project structure
+
+```text
+src/rule_proof/
+  agents/        Agno agents and structured output models
+  workflows/     Clip-review workflow
+  retrieval/     LanceDB hybrid retrieval, embedding, and reranking
+  ingest/        Rulebook PDF ingestion and chunking
+  services/      LLM, video, and storage helpers
+  ui/            Streamlit app, HTML report builder, and theme
+  eval/          Evaluation suites and CLI
+evals/           YAML evaluation cases and thresholds
+tests/           Unit and UI browser tests
+docs/            Demo GIFs
+config.yaml      Default configuration
+```
+
+### Repository hygiene
+
+Do not commit `*.pdf`, video clips, `.env`, credentials, or local files under
+`data/`. Rulebook pages, clips, and retrieval indexes stay local; only model
+requests are sent to OpenRouter.
 
 ---
 
