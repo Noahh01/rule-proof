@@ -2,11 +2,8 @@ import logging
 from pathlib import Path
 
 import streamlit as st
-from openai import OpenAIError
 
 from rule_proof import __version__
-from rule_proof.retrieval.service import NoRulebookResultsError
-from rule_proof.services.video_processor import VideoProcessingError
 from rule_proof.settings import AgentOSSettings, RetrievalSettings
 from rule_proof.ui import components, report, runtime
 from rule_proof.ui.presets import (
@@ -251,7 +248,7 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
         if pending is not None:
             try:
                 reply = runtime.request_rule_expert(pending, session_id, agentos)
-            except (runtime.AgentOSError, OpenAIError, ValueError, RuntimeError, OSError) as exc:
+            except (runtime.AgentOSError, ValueError, OSError) as exc:
                 logger.exception("Rule expert request failed")
                 title, message = _chat_error(exc)
                 _mark_last_user_error(title, message)
@@ -564,15 +561,7 @@ def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings
             start_seconds=pending.start_seconds,
             end_seconds=pending.end_seconds,
         )
-    except (
-        NoRulebookResultsError,
-        VideoProcessingError,
-        FileNotFoundError,
-        OpenAIError,
-        ValueError,
-        RuntimeError,
-        OSError,
-    ) as exc:
+    except (runtime.AgentOSError, ValueError, OSError) as exc:
         logger.exception("Clip review failed")
         error = _review_error(exc)
     finally:

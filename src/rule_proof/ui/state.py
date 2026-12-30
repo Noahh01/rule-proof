@@ -4,9 +4,7 @@ from pathlib import Path
 from typing import Protocol
 
 import streamlit as st
-from openai import OpenAIError
 
-from rule_proof.retrieval.service import NoRulebookResultsError
 from rule_proof.services.video_processor import VideoProcessingError
 from rule_proof.ui import components, runtime
 from rule_proof.ui.presets import DEFAULT_QUESTION, PRESET_QUESTION_GROUPS, PRESET_QUESTIONS
@@ -254,6 +252,13 @@ def _stored_window() -> tuple[float, float, float] | None:
     return None
 
 
+def _remember_window(start: float, end: float, duration: float) -> tuple[float, float, float]:
+    start, end = _clamp_window(start, end, duration)
+    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
+    st.session_state[WIZARD_DURATION_KEY] = duration
+    return start, end, duration
+
+
 def _wizard_window(clip_path: Path) -> tuple[float, float, float] | None:
     stored = _stored_window()
     if stored is not None:
@@ -263,32 +268,25 @@ def _wizard_window(clip_path: Path) -> tuple[float, float, float] | None:
         return None
     raw = st.session_state.get(_clip_window_key(f"path:{clip_path}"))
     if isinstance(raw, tuple) and len(raw) == 2:
-        start, end = _clamp_window(float(raw[0]), float(raw[1]), probed)
+        start, end = float(raw[0]), float(raw[1])
     else:
         start, end = 0.0, probed
-    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
-    st.session_state[WIZARD_DURATION_KEY] = probed
-    return start, end, probed
+    return _remember_window(start, end, probed)
 
 
 def _outcome_window(outcome: runtime.ReviewOutcome) -> tuple[float, float, float]:
     stored = _stored_window()
     if stored is not None:
         return stored
-    duration_value = _probe_duration(outcome.clip_path)
-    if duration_value is None:
+    duration = _probe_duration(outcome.clip_path)
+    if duration is None:
         end = outcome.end_seconds if outcome.end_seconds is not None else outcome.start_seconds
-        duration_value = max(float(end), outcome.start_seconds + 0.1)
-    end_value = float(outcome.end_seconds) if outcome.end_seconds is not None else duration_value
-    start, end = _clamp_window(outcome.start_seconds, end_value, duration_value)
-    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
-    st.session_state[WIZARD_DURATION_KEY] = duration_value
-    return start, end, duration_value
+        duration = max(float(end), outcome.start_seconds + 0.1)
+    end = float(outcome.end_seconds) if outcome.end_seconds is not None else duration
+    return _remember_window(outcome.start_seconds, end, duration)
 
 
 def _review_error(exc: Exception) -> tuple[str, str]:
-    if isinstance(exc, NoRulebookResultsError):
-        return "No rulebook match", "No matching rulebook passages were found for this clip."
     if isinstance(exc, runtime.AgentOSError):
         if "Could not reach" in str(exc):
             return (
@@ -300,14 +298,8 @@ def _review_error(exc: Exception) -> tuple[str, str]:
             "Review failed",
             "The review service could not complete this clip. Try again in a moment.",
         )
-    if isinstance(exc, (VideoProcessingError, FileNotFoundError)):
-        return "Video error", str(exc)
-    if isinstance(exc, OpenAIError):
-        return "LLM error", str(exc)
     if isinstance(exc, ValueError):
         return "Could not complete review", str(exc)
-    if isinstance(exc, RuntimeError):
-        return "LLM error", str(exc)
     return "File error", str(exc)
 
 
@@ -323,8 +315,6 @@ def _chat_error(exc: Exception) -> tuple[str, str]:
             "Rule expert failed",
             "The rule expert could not answer that question. Try again in a moment.",
         )
-    if isinstance(exc, OpenAIError):
-        return "LLM error", str(exc)
     return "Rule expert error", str(exc)
 
 
