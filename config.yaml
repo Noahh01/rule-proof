@@ -1,4 +1,5 @@
 llm:
+  max_retries: 0
   clip_observer:
     model: qwen/qwen4-max
     temperature: 0.2
@@ -23,12 +24,19 @@ retrieval:
   neighbor_hits: 2
   embedding_model: microsoft/harrier-oss-v1-0.6b
   reranker_model: BAAI/bge-reranker-v2-m3
+  embedding_batch_size: 32
+  reranker_batch_size: 15
 
 video_preprocessing:
   max_window_seconds: 15
   analysis_fps: 30
   selection_fps: 10
   observer_image_max_width: 768
+  evidence_image_max_width: 480
+
+rule_expert:
+  tool_call_limit: 3
+  num_history_runs: 6
 
 ingest:
   pdf_path: data/rulebooks/ops-2026-NFL-Rulebook-FINAL.pdf

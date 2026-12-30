@@ -177,8 +177,9 @@ Shared LLM settings:
 | YAML key | Env override | Purpose |
 |---|---|---|
 | — | `LLM_API_KEY` | OpenRouter API key (required) |
+| `max_retries` | `LLM_MAX_RETRIES` | Retries for failed model requests (default `0`) |
 
-Each agent block also accepts `timeout_seconds`. Retries are disabled: each agent call makes one attempt.
+Each agent block also accepts `timeout_seconds`.
 
 ### Retrieval (`retrieval:` / `RETRIEVAL_*`)
 
@@ -190,6 +191,8 @@ Each agent block also accepts `timeout_seconds`. Retries are disabled: each agen
 | `neighbor_hits` | `RETRIEVAL_NEIGHBOR_HITS` | Top hits expanded with adjacent chunks |
 | `embedding_model` | `RETRIEVAL_EMBEDDING_MODEL` | Embedding model ID |
 | `reranker_model` | `RETRIEVAL_RERANKER_MODEL` | Cross-encoder reranker ID |
+| `embedding_batch_size` | `RETRIEVAL_EMBEDDING_BATCH_SIZE` | Batch size for embedding requests |
+| `reranker_batch_size` | `RETRIEVAL_RERANKER_BATCH_SIZE` | Batch size for reranker predictions |
 
 ### Video preprocessing (`video_preprocessing:` / `VIDEO_*`)
 
@@ -199,6 +202,14 @@ Each agent block also accepts `timeout_seconds`. Retries are disabled: each agen
 | `analysis_fps` | `VIDEO_ANALYSIS_FPS` | Target analysis FPS cap |
 | `selection_fps` | `VIDEO_SELECTION_FPS` | Steady frame sampling rate |
 | `observer_image_max_width` | `VIDEO_OBSERVER_IMAGE_MAX_WIDTH` | Max image width sent to the observer |
+| `evidence_image_max_width` | `VIDEO_EVIDENCE_IMAGE_MAX_WIDTH` | Max image width for returned evidence frames |
+
+### Rule expert (`rule_expert:` / `RULE_EXPERT_*`)
+
+| YAML key | Env override | Purpose |
+|---|---|---|
+| `tool_call_limit` | `RULE_EXPERT_TOOL_CALL_LIMIT` | Maximum tool calls per rule-expert run |
+| `num_history_runs` | `RULE_EXPERT_NUM_HISTORY_RUNS` | Prior chat runs included in context |
 
 ### Ingestion (`ingest:` / `INGEST_*`)
 

@@ -235,6 +235,7 @@ def _live_rule_expert_answer(settings: Settings) -> AnswerFn:
             model,
             retrieval=retrieval,
             db=InMemoryDb(),
+            settings=settings.rule_expert,
         )
         response = agent.run(question)
         content = response.content

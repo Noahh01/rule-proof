@@ -6,6 +6,7 @@ from agno.models.openai import OpenAIChat
 
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.service import RetrievalService
+from rule_proof.settings import RuleExpertSettings
 
 RULE_EXPERT_PROMPT = (
     "You are an NFL rulebook expert. Answer the user's questions about NFL rules using "
@@ -54,6 +55,7 @@ def build_rule_expert_agent(
     *,
     retrieval: RetrievalService,
     db: BaseDb | None = None,
+    settings: RuleExpertSettings | None = None,
 ) -> Agent:
     """Build the rulebook chat agent.
 
@@ -61,10 +63,12 @@ def build_rule_expert_agent(
         model: Agno chat model used for rulebook answers.
         retrieval: Retrieval service backing the search_rulebook tool.
         db: Optional in-memory database for current-chat session history.
+        settings: Rule-expert tool-call and history limits.
 
     Returns:
         Configured Agno rule expert agent.
     """
+    resolved = settings or RuleExpertSettings()
     return Agent(
         id="rule-expert",
         name="rule_expert",
@@ -72,9 +76,9 @@ def build_rule_expert_agent(
         model=model,
         instructions=[RULE_EXPERT_PROMPT],
         tools=[_build_search_rulebook_tool(retrieval)],
-        tool_call_limit=3,
+        tool_call_limit=resolved.tool_call_limit,
         add_history_to_context=True,
-        num_history_runs=6,
+        num_history_runs=resolved.num_history_runs,
         db=db,
         telemetry=False,
     )

@@ -281,6 +281,12 @@ def test_llm_settings_load_default_models_from_yaml() -> None:
     assert settings.llm.clip_query_planner.model == "qwen/qwen4-35b-a3b"
     assert settings.llm.clip_verdict.model == "qwen/qwen4-35b-a3b"
     assert settings.llm.rule_expert.model == "qwen/qwen4-35b-a3b"
+    assert settings.llm.max_retries == 0
+    assert settings.retrieval.embedding_batch_size == 32
+    assert settings.retrieval.reranker_batch_size == 15
+    assert settings.video.evidence_image_max_width == 480
+    assert settings.rule_expert.tool_call_limit == 3
+    assert settings.rule_expert.num_history_runs == 6
 
 
 def test_llm_settings_env_overrides_yaml(monkeypatch: pytest.MonkeyPatch) -> None:

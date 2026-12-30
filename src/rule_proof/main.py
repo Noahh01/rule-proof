@@ -28,6 +28,7 @@ def _build_rule_agent(settings: Settings, retrieval: RetrievalService) -> Agent:
         model,
         retrieval=retrieval,
         db=InMemoryDb(),
+        settings=settings.rule_expert,
     )
 
 

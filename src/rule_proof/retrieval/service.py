@@ -56,13 +56,19 @@ class RetrievalService:
     def _get_embedder(self) -> Embedder:
         """Return the lazily loaded embedder."""
         if self._embedder is None:
-            self._embedder = Embedder.load(self._settings.embedding_model)
+            self._embedder = Embedder.load(
+                self._settings.embedding_model,
+                batch_size=self._settings.embedding_batch_size,
+            )
         return self._embedder
 
     def _get_reranker(self) -> Reranker:
         """Return the lazily loaded reranker."""
         if self._reranker is None:
-            self._reranker = Reranker.load(self._settings.reranker_model)
+            self._reranker = Reranker.load(
+                self._settings.reranker_model,
+                batch_size=self._settings.reranker_batch_size,
+            )
         return self._reranker
 
     def warm(self) -> None:

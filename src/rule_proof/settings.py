@@ -66,11 +66,27 @@ class AgentModelSettings(BaseModel):
         return model
 
 
+class RuleExpertSettings(_EnvSettings):
+    """Rule-expert agent tool-call and conversation-history limits.
+
+    Attributes:
+        tool_call_limit: Maximum number of tool calls per run.
+        num_history_runs: Number of prior chat runs included in context.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="RULE_EXPERT_")
+    yaml_section: ClassVar[str] = "rule_expert"
+
+    tool_call_limit: int = Field(ge=0)
+    num_history_runs: int = Field(ge=0)
+
+
 class LLMSettings(_EnvSettings):
     """OpenRouter models and shared request configuration.
 
     Attributes:
         api_key: OpenRouter API key.
+        max_retries: Number of retries for failed model requests.
         clip_observer: Model settings for the clip observer agent.
         clip_query_planner: Model settings for the rule-query planner agent.
         clip_verdict: Model settings for the clip verdict agent.
@@ -81,6 +97,7 @@ class LLMSettings(_EnvSettings):
     yaml_section: ClassVar[str] = "llm"
 
     api_key: SecretStr | None = None
+    max_retries: int = Field(default=0, ge=0)
     clip_observer: AgentModelSettings
     clip_query_planner: AgentModelSettings
     clip_verdict: AgentModelSettings
@@ -110,6 +127,8 @@ class RetrievalSettings(_EnvSettings):
         neighbor_hits: Top-ranked hits to expand with adjacent chunks.
         embedding_model: Sentence-transformer model ID for embeddings.
         reranker_model: Cross-encoder model ID for reranking.
+        embedding_batch_size: Batch size for embedding requests.
+        reranker_batch_size: Batch size for reranker predictions.
     """
 
     model_config = SettingsConfigDict(env_prefix="RETRIEVAL_")
@@ -121,6 +140,8 @@ class RetrievalSettings(_EnvSettings):
     neighbor_hits: int = Field(ge=0)
     embedding_model: str
     reranker_model: str
+    embedding_batch_size: int = Field(gt=0)
+    reranker_batch_size: int = Field(gt=0)
 
 
 class VideoSettings(_EnvSettings):
@@ -131,6 +152,7 @@ class VideoSettings(_EnvSettings):
         analysis_fps: Target analysis FPS cap; lower-FPS sources use native FPS.
         selection_fps: Steady frame sampling rate across the selected window.
         observer_image_max_width: Maximum width in pixels for observer images.
+        evidence_image_max_width: Maximum width in pixels for returned evidence frames.
     """
 
     model_config = SettingsConfigDict(env_prefix="VIDEO_")
@@ -140,6 +162,7 @@ class VideoSettings(_EnvSettings):
     analysis_fps: float = Field(gt=0)
     selection_fps: float = Field(gt=0)
     observer_image_max_width: int = Field(gt=0)
+    evidence_image_max_width: int = Field(gt=0)
 
 
 class IngestSettings(_EnvSettings):
@@ -217,6 +240,7 @@ class Settings(BaseSettings):
 
     Attributes:
         llm: LLM endpoint and model settings.
+        rule_expert: Rule-expert agent limits and history settings.
         retrieval: Retrieval and local store settings.
         video: Video frame extraction settings.
         ingest: PDF ingestion settings.
@@ -227,6 +251,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    rule_expert: RuleExpertSettings = Field(default_factory=RuleExpertSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     video: VideoSettings = Field(default_factory=VideoSettings)
     ingest: IngestSettings = Field(default_factory=IngestSettings)

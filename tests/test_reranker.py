@@ -18,7 +18,7 @@ class _FakeCrossEncoder:
 
 def test_reranker_scores_query_text_pairs_as_floats() -> None:
     model = _FakeCrossEncoder()
-    reranker = Reranker(model=model)  # type: ignore[arg-type]
+    reranker = Reranker(model=model, batch_size=15)  # type: ignore[arg-type]
 
     scores = reranker.score("hip-drop", ["first", "second"])
 
@@ -27,7 +27,7 @@ def test_reranker_scores_query_text_pairs_as_floats() -> None:
 
 
 def test_reranker_returns_no_scores_for_no_texts() -> None:
-    reranker = Reranker(model=_FakeCrossEncoder())  # type: ignore[arg-type]
+    reranker = Reranker(model=_FakeCrossEncoder(), batch_size=15)  # type: ignore[arg-type]
 
     assert reranker.score("query", []) == []
 
@@ -48,7 +48,7 @@ def test_reranker_batches_all_query_text_pairs_in_one_prediction() -> None:
             return [float(index) for index in range(len(self.inputs))]
 
     model = _BatchCrossEncoder()
-    reranker = Reranker(model=model)  # type: ignore[arg-type]
+    reranker = Reranker(model=model, batch_size=15)  # type: ignore[arg-type]
 
     scores = reranker.score_queries(
         ["query one", "query two"],

@@ -145,7 +145,7 @@ def write_store(
     try:
         _create_chunks_table(db, chunks)
         _create_documents_table(db, documents)
-    except Exception:
+    except pa.ArrowException, OSError, RuntimeError, ValueError:
         db.drop_table(TABLE_NAME, ignore_missing=True)
         db.drop_table(DOCUMENTS_TABLE, ignore_missing=True)
         raise

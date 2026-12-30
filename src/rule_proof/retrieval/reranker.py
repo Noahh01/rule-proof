@@ -23,21 +23,24 @@ class Reranker:
 
     Attributes:
         model: Loaded sentence-transformers cross-encoder.
+        batch_size: Batch size for reranker predictions.
     """
 
     model: CrossEncoder
+    batch_size: int
 
     @classmethod
-    def load(cls, model_id: str) -> Self:
+    def load(cls, model_id: str, *, batch_size: int) -> Self:
         """Load the reranker model onto the best available device.
 
         Args:
             model_id: Hugging Face cross-encoder model ID.
+            batch_size: Batch size for reranker predictions.
 
         Returns:
             A ready-to-use reranker.
         """
-        return cls(_load_model(model_id))
+        return cls(_load_model(model_id), batch_size)
 
     def score(self, query: str, texts: list[str]) -> list[float]:
         """Score each text for relevance to the query.
@@ -72,7 +75,7 @@ class Reranker:
         pairs = [(query, text) for query in queries for text in texts]
         scores = self.model.predict(
             pairs,
-            batch_size=15,
+            batch_size=self.batch_size,
             show_progress_bar=False,
         )
         width = len(texts)

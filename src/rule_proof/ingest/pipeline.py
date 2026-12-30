@@ -46,7 +46,10 @@ def ingest_pdf(
         ValueError: If no text can be extracted from the PDF.
     """
     pages = filter_rule_pages(extract_pages(pdf_path))
-    embedder = Embedder.load(retrieval.embedding_model)
+    embedder = Embedder.load(
+        retrieval.embedding_model,
+        batch_size=retrieval.embedding_batch_size,
+    )
     chunker = build_chunker(
         embedder.model.tokenizer,
         chunk_size=ingest.chunk_size,

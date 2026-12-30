@@ -9,6 +9,7 @@ from rule_proof.agents.rule_expert import (
 )
 from rule_proof.retrieval.context import format_context
 from rule_proof.retrieval.query import SearchHit
+from rule_proof.settings import RuleExpertSettings
 
 
 def _hit() -> SearchHit:
@@ -41,12 +42,19 @@ def test_rule_expert_agent_wires_retrieval_tool_and_chat_memory() -> None:
         OpenAIChat(id="test/model", api_key="key"),
         retrieval=retrieval,  # type: ignore[arg-type]
         db=InMemoryDb(),
+        settings=RuleExpertSettings(
+            _env_file=None,
+            tool_call_limit=5,
+            num_history_runs=4,
+        ),
     )
 
     assert "search_rulebook" in RULE_EXPERT_PROMPT
     assert agent.id == "rule-expert"
     assert agent.name == "rule_expert"
     assert agent.add_history_to_context is True
+    assert agent.tool_call_limit == 5
+    assert agent.num_history_runs == 4
     assert isinstance(agent.db, InMemoryDb)
 
 

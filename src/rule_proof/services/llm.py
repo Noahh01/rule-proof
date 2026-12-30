@@ -54,7 +54,7 @@ class ChatModelService:
                 temperature=temperature,
                 timeout=timeout_seconds,
                 extra_body=_reasoning_extra_body(reasoning),
-                max_retries=0,
+                max_retries=self._settings.max_retries,
             )
             self._models[key] = cached
         return cached

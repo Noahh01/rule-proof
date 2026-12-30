@@ -26,7 +26,6 @@ from rule_proof.services.llm import ChatModelService
 from rule_proof.services.video_processor import jpeg_data_url, select_major_frames
 from rule_proof.settings import LLMSettings, RetrievalSettings, VideoSettings
 
-_THUMBNAIL_MAX_WIDTH = 480
 _FRAMES_SESSION_KEY = "clip_review_frames"
 
 
@@ -120,7 +119,10 @@ class ClipReviewService:
             run_context.session_state[_FRAMES_SESSION_KEY] = [
                 {
                     "timestamp": frame.timestamp,
-                    "data_url": jpeg_data_url(frame.jpeg, max_width=_THUMBNAIL_MAX_WIDTH),
+                    "data_url": jpeg_data_url(
+                        frame.jpeg,
+                        max_width=self._video.evidence_image_max_width,
+                    ),
                 }
                 for frame in frames
             ]
