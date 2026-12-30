@@ -1,7 +1,5 @@
 import logging
-from datetime import datetime
 from pathlib import Path
-from typing import Protocol
 
 import streamlit as st
 from openai import OpenAIError
@@ -10,7 +8,7 @@ from rule_proof import __version__
 from rule_proof.retrieval.service import NoRulebookResultsError
 from rule_proof.services.video_processor import VideoProcessingError
 from rule_proof.settings import AgentOSSettings, RetrievalSettings
-from rule_proof.ui import components, runtime
+from rule_proof.ui import components, report, runtime
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
     PENALTY_VISIBLE_COUNT,
@@ -19,377 +17,63 @@ from rule_proof.ui.presets import (
     RULE_EXPERT_SUGGESTIONS,
     VIDEO_TYPES,
 )
+from rule_proof.ui.state import (
+    CHAT_PENDING_KEY,
+    CHAT_PENDING_TS_KEY,
+    CHAT_RETRY_KEY,
+    CLIP_PATH_KEY,
+    ERROR_KEY,
+    PENALTY_EXPANDED_KEY,
+    PENALTY_MORE_WIDGET_KEY,
+    PENDING_KEY,
+    QUESTION_KEY,
+    RESULT_KEY,
+    RUNNING_KEY,
+    SCROLL_TOP_KEY,
+    STEP_CLIP,
+    STEP_QUESTION,
+    STEP_RESULT,
+    STEP_REVIEW,
+    UPLOAD_KEY,
+    VIEW_CLIP,
+    VIEW_KEY,
+    VIEW_LANDING,
+    VIEW_RULE_EXPERT,
+    WIZARD_DURATION_KEY,
+    WIZARD_STEP_KEY,
+    WIZARD_WINDOW_KEY,
+    _back_to_clip,
+    _chat_error,
+    _chat_messages,
+    _chat_session_id,
+    _clear_chat_pending,
+    _clip_duration,
+    _clip_window_key,
+    _edit_question,
+    _go_home,
+    _init_state,
+    _init_window_state,
+    _mark_last_user_error,
+    _now_label,
+    _on_preset_change,
+    _open_mode,
+    _outcome_window,
+    _preset_widget_key,
+    _render_action_window,
+    _restore_question_inputs,
+    _retry_message,
+    _review_error,
+    _set_window,
+    _start_new_chat,
+    _start_new_review,
+    _UploadedClip,
+    _video_window,
+    _wizard_window,
+)
 
 logger = logging.getLogger(__name__)
 
-RESULT_KEY = "review_result"
-QUESTION_KEY = "review_question"
-PRESET_WIDGET_PREFIX = "preset_question:"
-PENALTY_MORE_WIDGET_KEY = "preset_question:Penalty:more"
-PENALTY_EXPANDED_KEY = "preset_question_penalty_expanded"
-CLIP_PATH_KEY = "current_clip"
-UPLOAD_KEY = "uploaded_clip"
-SCROLL_TOP_KEY = "scroll_top_next"
-PENDING_KEY = "pending_review"
-RUNNING_KEY = "review_running"
-ERROR_KEY = "review_error"
-VIEW_KEY = "view"
-VIEW_LANDING = "landing"
-VIEW_CLIP = "clip"
-VIEW_RULE_EXPERT = "rule_expert"
-WIZARD_STEP_KEY = "wizard_step"
-STEP_CLIP = 1
-STEP_QUESTION = 2
-STEP_REVIEW = 3
-STEP_RESULT = 4
-WIZARD_WINDOW_KEY = "wizard_window"
-WIZARD_DURATION_KEY = "wizard_duration"
-CHAT_MESSAGES_KEY = "rule_expert_messages"
-CHAT_SESSION_KEY = "rule_expert_session"
-CHAT_PENDING_KEY = "rule_expert_pending"
-CHAT_PENDING_TS_KEY = "rule_expert_pending_ts"
-CHAT_RETRY_KEY = "rule_expert_retry"
-
 _CSS_PATH = Path(__file__).parent / "assets" / "styles.css"
-
-
-class _UploadedClip(Protocol):
-    name: str
-    type: str | None
-
-    def getvalue(self) -> bytes: ...
-
-
-def _init_state() -> None:
-    st.session_state.setdefault(QUESTION_KEY, DEFAULT_QUESTION)
-    st.session_state.setdefault(VIEW_KEY, VIEW_LANDING)
-    st.session_state.setdefault(WIZARD_STEP_KEY, STEP_CLIP)
-
-
-def _go_home() -> None:
-    st.session_state[VIEW_KEY] = VIEW_LANDING
-    st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _open_mode(view: str) -> None:
-    st.session_state[VIEW_KEY] = view
-    st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _preset_widget_key(group: str) -> str:
-    return f"{PRESET_WIDGET_PREFIX}{group}"
-
-
-def _preset_widget_keys() -> tuple[str, ...]:
-    keys = tuple(_preset_widget_key(group) for group in PRESET_QUESTION_GROUPS)
-    return (*keys, PENALTY_MORE_WIDGET_KEY)
-
-
-def _clear_question_widget_keys() -> None:
-    for key in _preset_widget_keys():
-        st.session_state.pop(key, None)
-
-
-def _restore_question_inputs(question: str) -> None:
-    st.session_state[QUESTION_KEY] = question if question in PRESET_QUESTIONS else DEFAULT_QUESTION
-    _clear_question_widget_keys()
-
-
-def _reset_question_state() -> None:
-    st.session_state[QUESTION_KEY] = DEFAULT_QUESTION
-    st.session_state.pop(PENALTY_EXPANDED_KEY, None)
-    _clear_question_widget_keys()
-
-
-def _on_preset_change(widget_key: str) -> None:
-    value = st.session_state.get(widget_key)
-    if not isinstance(value, str) or not value:
-        return
-    st.session_state[QUESTION_KEY] = value
-    for key in _preset_widget_keys():
-        if key != widget_key:
-            st.session_state.pop(key, None)
-
-
-def _start_new_review() -> None:
-    for key in (
-        RESULT_KEY,
-        CLIP_PATH_KEY,
-        UPLOAD_KEY,
-        PENDING_KEY,
-        RUNNING_KEY,
-        ERROR_KEY,
-        WIZARD_WINDOW_KEY,
-        WIZARD_DURATION_KEY,
-    ):
-        st.session_state.pop(key, None)
-    _reset_question_state()
-    st.session_state[WIZARD_STEP_KEY] = STEP_CLIP
-    st.session_state[VIEW_KEY] = VIEW_CLIP
-    st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _edit_question() -> None:
-    st.session_state.pop(RESULT_KEY, None)
-    st.session_state.pop(ERROR_KEY, None)
-    _clear_question_widget_keys()
-    st.session_state[WIZARD_STEP_KEY] = STEP_QUESTION
-    st.session_state[VIEW_KEY] = VIEW_CLIP
-    st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _back_to_clip() -> None:
-    st.session_state.pop(ERROR_KEY, None)
-    st.session_state[WIZARD_STEP_KEY] = STEP_CLIP
-    st.session_state[SCROLL_TOP_KEY] = True
-
-
-def _set_window(clip_key: str, start: float, end: float) -> None:
-    st.session_state[_clip_window_key(clip_key)] = (float(start), float(end))
-
-
-def _clip_window_key(clip_key: str) -> str:
-    return f"clip_window:{clip_key}"
-
-
-def _clip_duration(
-    clip_key: str,
-    current_clip: Path | None,
-    uploaded: _UploadedClip | None,
-) -> float | None:
-    key = f"clip_duration:{clip_key}"
-    cached = st.session_state.get(key)
-    if isinstance(cached, (int, float)) and cached > 0:
-        return float(cached)
-    try:
-        if current_clip is not None:
-            duration = runtime.probe_clip_duration(current_clip)
-        elif uploaded is not None:
-            suffix = Path(uploaded.name).suffix.lower()
-            duration = runtime.probe_uploaded_duration(uploaded.getvalue(), suffix)
-        else:
-            return None
-    except (VideoProcessingError, OSError, ValueError) as exc:
-        logger.warning("Could not read clip duration", exc_info=True)
-        st.html(components.error_html(str(exc), title="Video error"))
-        return None
-    if duration <= 0:
-        return None
-    st.session_state[key] = duration
-    return duration
-
-
-def _clamp_window(start: float, end: float, duration: float) -> tuple[float, float]:
-    span = min(0.1, duration)
-    clamped_start = min(max(start, 0.0), max(0.0, duration - span))
-    clamped_end = min(max(end, clamped_start + span), duration)
-    return clamped_start, clamped_end
-
-
-def _video_window(
-    start_seconds: float,
-    end_seconds: float | None,
-) -> tuple[int, int | None]:
-    start = int(start_seconds)
-    if end_seconds is None:
-        return start, None
-    end = int(end_seconds)
-    return start, end if end > start else start + 1
-
-
-def _init_window_state(
-    clip_key: str,
-    duration: float,
-    max_window_seconds: float,
-) -> tuple[float, float]:
-    key = _clip_window_key(clip_key)
-    raw = st.session_state.get(key)
-    if not (isinstance(raw, tuple) and len(raw) == 2):
-        raw = (0.0, min(duration, max_window_seconds))
-    start, end = _clamp_window(float(raw[0]), float(raw[1]), duration)
-    st.session_state[key] = (start, end)
-    return start, end
-
-
-def _render_action_window(
-    clip_key: str,
-    duration: float,
-    max_window_seconds: float,
-) -> tuple[float, float, bool]:
-    key = _clip_window_key(clip_key)
-    slider_start, slider_end = st.slider(
-        "Action window",
-        min_value=0.0,
-        max_value=float(duration),
-        step=0.1,
-        format="%.1fs",
-        key=key,
-        help=(
-            f"Only frames inside this window are sent to the review. Max {max_window_seconds:g}s."
-        ),
-    )
-    start, end = _clamp_window(float(slider_start), float(slider_end), duration)
-    st.html(components.window_summary_html(start, end, duration))
-    if end - start > max_window_seconds + 1e-6:
-        st.html(
-            components.error_html(
-                f"Select an action window of {max_window_seconds:g} seconds or less.",
-                title="Action window too long",
-            )
-        )
-        return start, end, False
-    return start, end, True
-
-
-def _probe_duration(clip_path: Path) -> float | None:
-    try:
-        duration = runtime.probe_clip_duration(clip_path)
-    except VideoProcessingError, OSError, ValueError:
-        logger.warning("Could not read clip duration", exc_info=True)
-        return None
-    return duration if duration > 0 else None
-
-
-def _wizard_window(clip_path: Path) -> tuple[float, float, float] | None:
-    stored = st.session_state.get(WIZARD_WINDOW_KEY)
-    duration = st.session_state.get(WIZARD_DURATION_KEY)
-    if (
-        isinstance(stored, tuple)
-        and len(stored) == 2
-        and isinstance(duration, (int, float))
-        and duration > 0
-    ):
-        start, end = _clamp_window(float(stored[0]), float(stored[1]), float(duration))
-        return start, end, float(duration)
-    probed = _probe_duration(clip_path)
-    if probed is None:
-        return None
-    raw = st.session_state.get(_clip_window_key(f"path:{clip_path}"))
-    if isinstance(raw, tuple) and len(raw) == 2:
-        start, end = _clamp_window(float(raw[0]), float(raw[1]), probed)
-    else:
-        start, end = 0.0, probed
-    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
-    st.session_state[WIZARD_DURATION_KEY] = probed
-    return start, end, probed
-
-
-def _outcome_window(outcome: runtime.ReviewOutcome) -> tuple[float, float, float]:
-    stored = st.session_state.get(WIZARD_WINDOW_KEY)
-    duration = st.session_state.get(WIZARD_DURATION_KEY)
-    if (
-        isinstance(stored, tuple)
-        and len(stored) == 2
-        and isinstance(duration, (int, float))
-        and duration > 0
-    ):
-        start, end = _clamp_window(float(stored[0]), float(stored[1]), float(duration))
-        return start, end, float(duration)
-    duration_value = _probe_duration(outcome.clip_path)
-    if duration_value is None:
-        end = outcome.end_seconds if outcome.end_seconds is not None else outcome.start_seconds
-        duration_value = max(float(end), outcome.start_seconds + 0.1)
-    end_value = float(outcome.end_seconds) if outcome.end_seconds is not None else duration_value
-    start, end = _clamp_window(outcome.start_seconds, end_value, duration_value)
-    st.session_state[WIZARD_WINDOW_KEY] = (start, end)
-    st.session_state[WIZARD_DURATION_KEY] = duration_value
-    return start, end, duration_value
-
-
-def _review_error(exc: Exception) -> tuple[str, str]:
-    if isinstance(exc, NoRulebookResultsError):
-        return "No rulebook match", "No matching rulebook passages were found for this clip."
-    if isinstance(exc, runtime.AgentOSError):
-        if "Could not reach" in str(exc):
-            return (
-                "Review service offline",
-                "Could not reach the review service. Make sure the backend is running and "
-                "try again.",
-            )
-        return (
-            "Review failed",
-            "The review service could not complete this clip. Try again in a moment.",
-        )
-    if isinstance(exc, (VideoProcessingError, FileNotFoundError)):
-        return "Video error", str(exc)
-    if isinstance(exc, OpenAIError):
-        return "LLM error", str(exc)
-    if isinstance(exc, ValueError):
-        return "Could not complete review", str(exc)
-    if isinstance(exc, RuntimeError):
-        return "LLM error", str(exc)
-    return "File error", str(exc)
-
-
-def _chat_error(exc: Exception) -> tuple[str, str]:
-    if isinstance(exc, runtime.AgentOSError):
-        if "Could not reach" in str(exc):
-            return (
-                "Rule expert offline",
-                "Could not reach the rule expert service. Make sure the backend is running "
-                "and try again.",
-            )
-        return (
-            "Rule expert failed",
-            "The rule expert could not answer that question. Try again in a moment.",
-        )
-    if isinstance(exc, OpenAIError):
-        return "LLM error", str(exc)
-    if isinstance(exc, (ValueError, RuntimeError)):
-        return "Rule expert error", str(exc)
-    return "Rule expert error", str(exc)
-
-
-def _now_label() -> str:
-    return datetime.now().strftime("%I:%M %p").lstrip("0")
-
-
-def _start_new_chat() -> None:
-    st.session_state[CHAT_MESSAGES_KEY] = []
-    st.session_state[CHAT_SESSION_KEY] = runtime.new_chat_session_id()
-    st.session_state.pop(CHAT_PENDING_KEY, None)
-    st.session_state.pop(CHAT_PENDING_TS_KEY, None)
-    st.session_state.pop(CHAT_RETRY_KEY, None)
-
-
-def _chat_session_id() -> str:
-    session_id = st.session_state.get(CHAT_SESSION_KEY)
-    if not isinstance(session_id, str) or not session_id:
-        session_id = runtime.new_chat_session_id()
-        st.session_state[CHAT_SESSION_KEY] = session_id
-    return session_id
-
-
-def _chat_messages() -> list[dict[str, object]]:
-    messages = st.session_state.get(CHAT_MESSAGES_KEY)
-    if not isinstance(messages, list):
-        messages = []
-        st.session_state[CHAT_MESSAGES_KEY] = messages
-    return messages
-
-
-def _mark_last_user_error(title: str, message: str) -> None:
-    messages = _chat_messages()
-    for entry in reversed(messages):
-        if isinstance(entry, dict) and entry.get("role") == "user":
-            entry["error"] = {"title": title, "message": message}
-            return
-
-
-def _retry_message(index: int) -> None:
-    messages = st.session_state.get(CHAT_MESSAGES_KEY)
-    if not isinstance(messages, list) or not 0 <= index < len(messages):
-        return
-    message = messages[index]
-    if not isinstance(message, dict) or message.get("role") != "user":
-        return
-    content = str(message.get("content", "")).strip()
-    if not content:
-        return
-    message.pop("error", None)
-    st.session_state[CHAT_PENDING_KEY] = content
-    st.session_state[CHAT_PENDING_TS_KEY] = str(message.get("timestamp") or _now_label())
-    st.session_state[CHAT_RETRY_KEY] = True
 
 
 def _render_app_bar(view: str) -> None:
@@ -530,9 +214,7 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
             }
         )
     if pending is None:
-        st.session_state.pop(CHAT_PENDING_KEY, None)
-        st.session_state.pop(CHAT_PENDING_TS_KEY, None)
-        st.session_state.pop(CHAT_RETRY_KEY, None)
+        _clear_chat_pending()
 
     with st.container(key="chat-shell"):
         with st.container(key="chat-toolbar", horizontal=True, horizontal_alignment="right"):
@@ -573,15 +255,11 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
                 logger.exception("Rule expert request failed")
                 title, message = _chat_error(exc)
                 _mark_last_user_error(title, message)
-                st.session_state.pop(CHAT_PENDING_KEY, None)
-                st.session_state.pop(CHAT_PENDING_TS_KEY, None)
-                st.session_state.pop(CHAT_RETRY_KEY, None)
+                _clear_chat_pending()
                 st.rerun()
             else:
                 messages.append({"role": "assistant", "content": reply, "timestamp": _now_label()})
-                st.session_state.pop(CHAT_PENDING_KEY, None)
-                st.session_state.pop(CHAT_PENDING_TS_KEY, None)
-                st.session_state.pop(CHAT_RETRY_KEY, None)
+                _clear_chat_pending()
                 st.rerun()
 
     if prompt and prompt.strip():
@@ -944,7 +622,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
     start, end, duration = _outcome_window(outcome)
     window_text = components.window_label(start, end, duration)
     st.html(
-        components.verdict_html(
+        report.verdict_html(
             outcome.verdict.verdict,
             outcome.question,
             clip_name=outcome.clip_path.name,
@@ -952,7 +630,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
         )
     )
     st.html(components.section_header_html("Reasoning", "NFL Rulebook pages cited"))
-    st.html(components.rule_panel_html(outcome.verdict.reason))
+    st.html(report.rule_panel_html(outcome.verdict.reason))
     frame_count = len(outcome.frames)
     frame_label = "frame" if frame_count == 1 else "frames"
     st.html(components.section_header_html("Evidence", f"{frame_count} sampled {frame_label}"))
@@ -976,7 +654,7 @@ def _render_results(outcome: runtime.ReviewOutcome) -> None:
     with st.container(key="result-actions", horizontal=True, wrap=True, gap="small"):
         st.download_button(
             "Download report",
-            data=components.report_html(
+            data=report.report_html(
                 question=outcome.question,
                 verdict=outcome.verdict.verdict,
                 reason=outcome.verdict.reason,

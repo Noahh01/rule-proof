@@ -29,6 +29,13 @@ class SelectedFrame:
     jpeg: bytes
 
 
+def _open_capture(source: Path) -> cv2.VideoCapture:
+    capture = cv2.VideoCapture(str(source))
+    if not capture.isOpened():
+        raise VideoProcessingError(f"Could not open video: {source}")
+    return capture
+
+
 def probe_video_duration(source: Path) -> float:
     """Return the duration of a video clip in seconds.
 
@@ -44,9 +51,7 @@ def probe_video_duration(source: Path) -> float:
     """
     if not source.is_file():
         raise FileNotFoundError(f"Video not found: {source}")
-    capture = cv2.VideoCapture(str(source))
-    if not capture.isOpened():
-        raise VideoProcessingError(f"Could not open video: {source}")
+    capture = _open_capture(source)
     try:
         native_fps = capture.get(cv2.CAP_PROP_FPS)
         frame_count = capture.get(cv2.CAP_PROP_FRAME_COUNT)
@@ -110,19 +115,15 @@ def iter_video_frames(
         VideoProcessingError: If the video cannot be opened or has invalid FPS.
     """
     window_seconds = validate_window(start_seconds, end_seconds, max_window_seconds)
-
-    capture = cv2.VideoCapture(str(source))
-    if not capture.isOpened():
-        raise VideoProcessingError(f"Could not open video: {source}")
-    native_fps = capture.get(cv2.CAP_PROP_FPS)
-    if native_fps <= 0:
-        capture.release()
-        raise VideoProcessingError("Video has invalid FPS")
-
-    step = max(1, round(native_fps / target_fps))
-    start_frame = int(round(start_seconds * native_fps))
-    stop_frame = start_frame + int(round(window_seconds * native_fps))
+    capture = _open_capture(source)
     try:
+        native_fps = capture.get(cv2.CAP_PROP_FPS)
+        if native_fps <= 0:
+            raise VideoProcessingError("Video has invalid FPS")
+
+        step = max(1, round(native_fps / target_fps))
+        start_frame = int(round(start_seconds * native_fps))
+        stop_frame = start_frame + int(round(window_seconds * native_fps))
         if start_frame > 0:
             capture.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
         index = start_frame

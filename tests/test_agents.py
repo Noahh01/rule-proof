@@ -252,13 +252,11 @@ def test_chat_model_service_configures_verdict_reasoning() -> None:
     settings = LLMSettings(_env_file=None, api_key=SecretStr("key"))
     verdict = settings.clip_verdict
 
-    model = ChatModelService(settings).build(
-        verdict.model,
-        temperature=verdict.temperature,
-        timeout_seconds=verdict.timeout_seconds,
-        reasoning=verdict.reasoning,
-    )
+    model = ChatModelService(settings).build_for(verdict)
 
+    assert model.id == verdict.model
+    assert model.temperature == verdict.temperature
+    assert model.timeout == verdict.timeout_seconds
     assert model.extra_body is None
 
 

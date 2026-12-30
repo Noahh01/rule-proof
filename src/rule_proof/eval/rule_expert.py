@@ -2,10 +2,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from rule_proof.eval.citations import CitationScore, score_citations
+from rule_proof.eval.dataset import load_yaml, require_unique_ids, validate_pages
 
 _ABSTAIN_PHRASES = (
     "does not clearly cover",
@@ -47,11 +47,8 @@ class RuleExpertEvalCase(BaseModel):
         """Validate question, pages, and answerable/unanswerable consistency."""
         if not self.question.strip():
             raise ValueError("question must not be empty")
+        validate_pages(self.expected_pages, self.related_pages)
         pages = self.expected_pages + self.related_pages
-        if any(page <= 0 for page in pages):
-            raise ValueError("Pages must be positive integers")
-        if len(set(pages)) != len(pages):
-            raise ValueError("Expected and related pages must be unique and disjoint")
         if self.answerable and not self.expected_pages:
             raise ValueError("expected_pages must contain at least 1 item")
         if not self.answerable and pages:
@@ -71,9 +68,7 @@ class RuleExpertEvalDataset(BaseModel):
     @model_validator(mode="after")
     def _validate_unique_ids(self) -> RuleExpertEvalDataset:
         """Validate that Rule Expert eval case IDs are unique."""
-        ids = [case.id for case in self.cases]
-        if len(set(ids)) != len(ids):
-            raise ValueError("Case ids must be unique")
+        require_unique_ids([case.id for case in self.cases])
         return self
 
 
@@ -147,10 +142,7 @@ def load_rule_expert_eval_cases(path: Path) -> list[RuleExpertEvalCase]:
     Raises:
         ValueError: If the file cannot be parsed into a valid dataset.
     """
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Eval file must contain a mapping: {path}")
-    return RuleExpertEvalDataset.model_validate(data).cases
+    return RuleExpertEvalDataset.model_validate(load_yaml(path)).cases
 
 
 def answer_abstains(text: str) -> bool:

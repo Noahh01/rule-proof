@@ -4,9 +4,9 @@ from math import log2
 from pathlib import Path
 from typing import Self
 
-import yaml
 from pydantic import BaseModel, Field, model_validator
 
+from rule_proof.eval.dataset import load_yaml, require_unique_ids, validate_pages
 from rule_proof.retrieval.embeddings import Embedder
 from rule_proof.retrieval.query import SearchHit
 from rule_proof.retrieval.reranker import Reranker
@@ -37,11 +37,7 @@ class EvalCase(BaseModel):
     @model_validator(mode="after")
     def _validate_pages(self) -> Self:
         """Validate that page labels are positive and unique."""
-        pages = self.expected_pages + self.related_pages
-        if any(page <= 0 for page in pages):
-            raise ValueError("Pages must be positive integers")
-        if len(set(pages)) != len(pages):
-            raise ValueError("Expected and related pages must be unique and disjoint")
+        validate_pages(self.expected_pages, self.related_pages)
         return self
 
 
@@ -57,9 +53,7 @@ class EvalDataset(BaseModel):
     @model_validator(mode="after")
     def _validate_unique_ids(self) -> Self:
         """Validate that eval case IDs are unique."""
-        ids = [case.id for case in self.cases]
-        if len(set(ids)) != len(ids):
-            raise ValueError("Case ids must be unique")
+        require_unique_ids([case.id for case in self.cases])
         return self
 
 
@@ -141,10 +135,7 @@ def load_eval_cases(path: Path) -> list[EvalCase]:
     Raises:
         ValueError: If the file cannot be parsed into a valid eval dataset.
     """
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Eval file must contain a mapping: {path}")
-    return EvalDataset.model_validate(data).cases
+    return EvalDataset.model_validate(load_yaml(path)).cases
 
 
 def _case_grades(case: EvalCase) -> dict[int, int]:

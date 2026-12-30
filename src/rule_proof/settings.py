@@ -187,6 +187,8 @@ class EvalSettings(_EnvSettings):
         retrieval_min_recall: Minimum mean expected-page recall.
         retrieval_min_mrr: Minimum mean MRR.
         retrieval_min_candidate_recall: Minimum pre-rerank candidate recall.
+        retrieval_failure_min_recall: Per-case recall floor reported as a failure.
+        retrieval_failure_min_ndcg: Per-case nDCG floor reported as a failure.
         clip_min_verdict_accuracy: Minimum clip verdict-label accuracy.
         clip_min_citation_recall: Minimum clip reason citation recall.
         clip_min_frame_alignment: Minimum clip evidence-frame alignment rate.
@@ -201,6 +203,8 @@ class EvalSettings(_EnvSettings):
     retrieval_min_recall: float = Field(default=0.0, ge=0.0, le=1.0)
     retrieval_min_mrr: float = Field(default=0.0, ge=0.0, le=1.0)
     retrieval_min_candidate_recall: float = Field(default=0.0, ge=0.0, le=1.0)
+    retrieval_failure_min_recall: float = Field(default=1.0, ge=0.0, le=1.0)
+    retrieval_failure_min_ndcg: float = Field(default=0.8, ge=0.0, le=1.0)
     clip_min_verdict_accuracy: float = Field(default=0.0, ge=0.0, le=1.0)
     clip_min_citation_recall: float = Field(default=0.0, ge=0.0, le=1.0)
     clip_min_frame_alignment: float = Field(default=0.0, ge=0.0, le=1.0)

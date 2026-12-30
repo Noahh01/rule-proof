@@ -10,8 +10,9 @@ from rule_proof.agents.models import (
     ClipVerdict,
     VerdictLabel,
 )
+from rule_proof.citations import extract_citations
 from rule_proof.settings import RetrievalSettings, Settings
-from rule_proof.ui import components, runtime
+from rule_proof.ui import components, formatting, report, runtime, theme
 from rule_proof.ui.presets import (
     DEFAULT_QUESTION,
     PENALTY_VISIBLE_COUNT,
@@ -73,25 +74,25 @@ def _outcome(
 
 def test_verdict_styles_cover_every_verdict_family() -> None:
     labels = get_args(VerdictLabel)
-    assert set(labels) <= set(components.VERDICT_STYLES)
-    slugs = [components.verdict_style(label).slug for label in labels]
+    assert set(labels) <= set(theme.VERDICT_STYLES)
+    slugs = [theme.verdict_style(label).slug for label in labels]
     assert len(set(slugs)) == len(labels)
     assert "neutral" not in slugs
     for label in labels:
-        style = components.verdict_style(label)
+        style = theme.verdict_style(label)
         assert style.color != "#6E6A60"
         assert style.icon
-    assert components.verdict_style("Something else").slug == "neutral"
+    assert theme.verdict_style("Something else").slug == "neutral"
 
 
 def test_window_label_formats_selected_range_and_duration() -> None:
-    assert components.window_label(0.0, 12.5, 30.0) == "0.0s – 12.5s · 12.5s of 30s"
+    assert formatting.window_label(0.0, 12.5, 30.0) == "0.0s – 12.5s · 12.5s of 30s"
     rendered = components.window_summary_html(2.0, 9.0, 15.0)
     assert "2.0s – 9.0s · 7.0s of 15s" in rendered
 
 
 def test_format_timestamp_uses_seconds() -> None:
-    assert components.format_timestamp(1.256) == "1.26s"
+    assert formatting.format_timestamp(1.256) == "1.26s"
 
 
 def test_extract_citations_deduplicates_and_keeps_order() -> None:
@@ -100,7 +101,7 @@ def test_extract_citations_deduplicates_and_keeps_order() -> None:
         "then pages [rulebook.pdf pp. 42-43]."
     )
 
-    assert components.extract_citations(reason) == (
+    assert extract_citations(reason) == (
         "rulebook.pdf p. 50",
         "rulebook.pdf pp. 42-43",
     )
@@ -109,17 +110,17 @@ def test_extract_citations_deduplicates_and_keeps_order() -> None:
 def test_extract_citations_accepts_rulebook_title_without_pdf_suffix() -> None:
     reason = "Late hit [2026 NFL Rulebook p. 33] and [2026 NFL Rulebook pp. 33-35]."
 
-    assert components.extract_citations(reason) == (
+    assert extract_citations(reason) == (
         "2026 NFL Rulebook p. 33",
         "2026 NFL Rulebook pp. 33-35",
     )
-    assert '<span class="rp-citation">[2026 NFL Rulebook p. 33]</span>' in components.reason_html(
+    assert '<span class="rp-citation">[2026 NFL Rulebook p. 33]</span>' in report.reason_html(
         reason
     )
 
 
 def test_reason_html_escapes_text_and_marks_citations() -> None:
-    rendered = components.reason_html(
+    rendered = report.reason_html(
         "<script>alert(1)</script> See [rules.pdf p. 7].\n\nSecond paragraph."
     )
 
@@ -130,17 +131,17 @@ def test_reason_html_escapes_text_and_marks_citations() -> None:
 
 
 def test_citations_html_is_empty_without_citations() -> None:
-    assert components.citations_html(()) == ""
+    assert report.citations_html(()) == ""
 
-    rendered = components.citations_html(("rules.pdf p. 7",))
+    rendered = report.citations_html(("rules.pdf p. 7",))
 
     assert "Cited pages" in rendered
     assert "[rules.pdf p. 7]" in rendered
-    assert "Sources" in components.citations_html(("rules.pdf p. 7",), label="Sources")
+    assert "Sources" in report.citations_html(("rules.pdf p. 7",), label="Sources")
 
 
 def test_verdict_html_uses_verdict_style_and_escapes_context() -> None:
-    rendered = components.verdict_html(
+    rendered = report.verdict_html(
         "No penalty",
         "Was there a <foul>?",
         clip_name="clip<1>.mp4",
@@ -155,7 +156,7 @@ def test_verdict_html_uses_verdict_style_and_escapes_context() -> None:
 
 
 def test_rule_panel_html_combines_reason_and_citations() -> None:
-    rendered = components.rule_panel_html("Rule text [rules.pdf p. 7].")
+    rendered = report.rule_panel_html("Rule text [rules.pdf p. 7].")
 
     assert "rp-rule-panel" in rendered
     assert "rp-reason" in rendered
@@ -262,8 +263,8 @@ def test_carousel_html_renders_timestamped_frames() -> None:
 
 
 def test_brand_and_verdict_icons_are_img_data_uris() -> None:
-    brand = components.brand_html(meta="Clip review")
-    verdict = components.verdict_html("Penalty", "Was there a foul?")
+    brand = report.brand_html(meta="Clip review")
+    verdict = report.verdict_html("Penalty", "Was there a foul?")
 
     assert '<img src="data:image/svg+xml;base64,' in brand
     assert "<svg" not in brand
@@ -339,9 +340,9 @@ def test_video_mime_type_handles_supported_and_unknown_formats() -> None:
 
 
 def test_format_file_size_picks_units() -> None:
-    assert components.format_file_size(512) == "512 B"
-    assert components.format_file_size(2048) == "2.0 KB"
-    assert components.format_file_size(5 * 1024 * 1024) == "5.0 MB"
+    assert formatting.format_file_size(512) == "512 B"
+    assert formatting.format_file_size(2048) == "2.0 KB"
+    assert formatting.format_file_size(5 * 1024 * 1024) == "5.0 MB"
 
 
 def test_clip_meta_html_escapes_name_and_shows_details() -> None:
@@ -357,7 +358,7 @@ def test_report_html_uses_light_editorial_theme_and_includes_content() -> None:
         ClipEvidenceFrame(timestamp=0.0, data_url="data:image/jpeg;base64,aaa"),
         ClipEvidenceFrame(timestamp=1.25, data_url="data:image/jpeg;base64,bbb"),
     )
-    report = components.report_html(
+    html_report = report.report_html(
         question="Was there a foul?",
         verdict="Penalty",
         reason="Contact to the head [rules.pdf p. 12].",
@@ -366,26 +367,26 @@ def test_report_html_uses_light_editorial_theme_and_includes_content() -> None:
         version="1.0.0",
     )
 
-    assert report.startswith("<!doctype html>")
-    assert "rule-proof NFL review: clip1.mp4" in report
-    assert "--canvas: #F7F5EF" in report
-    assert "--ink: #161616" in report
-    assert "gradient" not in report
-    assert "Was there a foul?" in report
-    assert "Penalty" in report
-    assert "Reasoning" in report
-    assert "Contact to the head" in report
-    assert "rules.pdf p. 12" in report
-    assert '<span class="rp-citation">[rules.pdf p. 12]</span>' in report
-    assert "rp-verdict--penalty" in report
-    assert "rp-verdict--no-penalty" in report
-    assert "Evidence" in report
-    assert "data:image/jpeg;base64,aaa" in report
-    assert "data:image/jpeg;base64,bbb" in report
-    assert "0.00s" in report
-    assert "1.25s" in report
-    assert "Generated with rule-proof v1.0.0" in report
-    assert "@media print" in report
+    assert html_report.startswith("<!doctype html>")
+    assert "rule-proof NFL review: clip1.mp4" in html_report
+    assert "--canvas: #F7F5EF" in html_report
+    assert "--ink: #161616" in html_report
+    assert "gradient" not in html_report
+    assert "Was there a foul?" in html_report
+    assert "Penalty" in html_report
+    assert "Reasoning" in html_report
+    assert "Contact to the head" in html_report
+    assert "rules.pdf p. 12" in html_report
+    assert '<span class="rp-citation">[rules.pdf p. 12]</span>' in html_report
+    assert "rp-verdict--penalty" in html_report
+    assert "rp-verdict--no-penalty" in html_report
+    assert "Evidence" in html_report
+    assert "data:image/jpeg;base64,aaa" in html_report
+    assert "data:image/jpeg;base64,bbb" in html_report
+    assert "0.00s" in html_report
+    assert "1.25s" in html_report
+    assert "Generated with rule-proof v1.0.0" in html_report
+    assert "@media print" in html_report
 
 
 def test_save_uploaded_clip_sanitizes_name_and_writes_bytes(tmp_path: Path) -> None:

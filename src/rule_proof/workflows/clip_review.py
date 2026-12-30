@@ -82,34 +82,12 @@ class ClipReviewService:
             retrieval_service: Optional shared retrieval service to reuse.
         """
         models = ChatModelService(llm)
-        observer = llm.clip_observer
-        query_planner = llm.clip_query_planner
-        verdict = llm.clip_verdict
         self._video = video
-        self._observer = build_clip_observer_agent(
-            models.build(
-                observer.model,
-                temperature=observer.temperature,
-                timeout_seconds=observer.timeout_seconds,
-                reasoning=observer.reasoning,
-            )
-        )
+        self._observer = build_clip_observer_agent(models.build_for(llm.clip_observer))
         self._query_planner = build_clip_query_planner_agent(
-            models.build(
-                query_planner.model,
-                temperature=query_planner.temperature,
-                timeout_seconds=query_planner.timeout_seconds,
-                reasoning=query_planner.reasoning,
-            )
+            models.build_for(llm.clip_query_planner)
         )
-        self._verdict = build_clip_verdict_agent(
-            models.build(
-                verdict.model,
-                temperature=verdict.temperature,
-                timeout_seconds=verdict.timeout_seconds,
-                reasoning=verdict.reasoning,
-            )
-        )
+        self._verdict = build_clip_verdict_agent(models.build_for(llm.clip_verdict))
         self._retrieval = retrieval_service or RetrievalService(retrieval)
         self._workflow = self._build_workflow()
 

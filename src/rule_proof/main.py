@@ -23,13 +23,7 @@ UI_APP_PATH = Path(__file__).parent / "ui" / "app.py"
 
 def _build_rule_agent(settings: Settings, retrieval: RetrievalService) -> Agent:
     """Build the rule expert agent backed by a retrieval service."""
-    expert = settings.llm.rule_expert
-    model = ChatModelService(settings.llm).build(
-        expert.model,
-        temperature=expert.temperature,
-        timeout_seconds=expert.timeout_seconds,
-        reasoning=expert.reasoning,
-    )
+    model = ChatModelService(settings.llm).build_for(settings.llm.rule_expert)
     return build_rule_expert_agent(
         model,
         retrieval=retrieval,

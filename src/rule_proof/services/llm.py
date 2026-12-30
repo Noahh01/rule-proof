@@ -1,6 +1,6 @@
 from agno.models.openrouter import OpenRouter
 
-from rule_proof.settings import LLMSettings, ReasoningMode
+from rule_proof.settings import AgentModelSettings, LLMSettings, ReasoningMode
 
 
 def _reasoning_extra_body(reasoning: ReasoningMode) -> dict[str, object] | None:
@@ -58,3 +58,19 @@ class ChatModelService:
             )
             self._models[key] = cached
         return cached
+
+    def build_for(self, agent: AgentModelSettings) -> OpenRouter:
+        """Return a cached model for one configured agent.
+
+        Args:
+            agent: Agent model settings.
+
+        Returns:
+            Configured Agno chat model.
+        """
+        return self.build(
+            agent.model,
+            temperature=agent.temperature,
+            timeout_seconds=agent.timeout_seconds,
+            reasoning=agent.reasoning,
+        )

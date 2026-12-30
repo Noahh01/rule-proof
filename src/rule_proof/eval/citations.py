@@ -2,10 +2,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-CITATION_PATTERN = re.compile(
-    r"\[([^\[\]\n]+?\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?)\]",
-    re.IGNORECASE,
-)
+from rule_proof.citations import CITATION_PATTERN
+
 _PAGE_RANGE_PATTERN = re.compile(
     r"\bpp?\.\s*(\d+)(?:\s*[-–]\s*(\d+))?",
     re.IGNORECASE,

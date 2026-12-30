@@ -130,27 +130,29 @@ class RetrievalService:
         best_scores = [max(scores) for scores in zip(*score_lists, strict=True)]
         return rerank_hits(hits, best_scores, limit=limit)
 
+    def _expand_neighbors(self, hits: list[SearchHit]) -> list[SearchHit]:
+        if self._settings.neighbor_hits == 0:
+            return hits
+        return expand_neighbors(
+            self._connection(),
+            hits,
+            documents=self._documents_map(),
+            limit=self._settings.neighbor_hits,
+        )
+
     def _query(
         self,
         question: str,
         *,
         limit: int,
         candidate_limit: int,
-        neighbor_hits: int,
     ) -> list[SearchHit]:
         """Search, rerank, and optionally expand neighbors for one question."""
         candidates = self.search(question, limit=max(candidate_limit, limit))
         if not candidates:
             return []
         ranked = self.rerank(question, candidates, limit=limit)
-        if neighbor_hits == 0:
-            return ranked
-        return expand_neighbors(
-            self._connection(),
-            ranked,
-            documents=self._documents_map(),
-            limit=neighbor_hits,
-        )
+        return self._expand_neighbors(ranked)
 
     def query(self, question: str) -> list[SearchHit]:
         """Retrieve, rerank, and neighbor-expand chunks for one question.
@@ -165,7 +167,6 @@ class RetrievalService:
             question,
             limit=self._settings.limit,
             candidate_limit=self._settings.candidate_limit,
-            neighbor_hits=self._settings.neighbor_hits,
         )
 
     def retrieve(self, queries: list[str]) -> list[SearchHit]:
@@ -196,11 +197,4 @@ class RetrievalService:
             queries,
             limit=self._settings.limit,
         )
-        if self._settings.neighbor_hits == 0:
-            return top_hits
-        return expand_neighbors(
-            self._connection(),
-            top_hits,
-            documents=self._documents_map(),
-            limit=self._settings.neighbor_hits,
-        )
+        return self._expand_neighbors(top_hits)

@@ -173,6 +173,26 @@ def _error_detail(response: httpx.Response) -> str:
     return response.text.strip() or response.reason_phrase
 
 
+def _post_agentos(
+    url: str,
+    data: dict[str, str],
+    agentos: AgentOSSettings,
+) -> object:
+    try:
+        response = httpx.post(url, data=data, timeout=agentos.timeout_seconds)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        raise AgentOSError(
+            f"AgentOS returned {exc.response.status_code}: {_error_detail(exc.response)}"
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise AgentOSError(f"Could not reach AgentOS at {agentos.base_url}: {exc}") from exc
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise AgentOSError("AgentOS returned an invalid JSON response.") from exc
+
+
 def request_review(
     question: str,
     clip_path: Path,
@@ -205,24 +225,11 @@ def request_review(
     if end_seconds is not None:
         payload["end_seconds"] = end_seconds
     url = f"{agentos.base_url}/workflows/clip-review/runs"
-    try:
-        response = httpx.post(
-            url,
-            data={"message": json.dumps(payload), "stream": "false"},
-            timeout=agentos.timeout_seconds,
-        )
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise AgentOSError(
-            f"AgentOS returned {exc.response.status_code}: {_error_detail(exc.response)}"
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise AgentOSError(f"Could not reach AgentOS at {agentos.base_url}: {exc}") from exc
-
-    try:
-        body = response.json()
-    except ValueError as exc:
-        raise AgentOSError("AgentOS returned an invalid JSON response.") from exc
+    body = _post_agentos(
+        url,
+        {"message": json.dumps(payload), "stream": "false"},
+        agentos,
+    )
     content = body.get("content") if isinstance(body, dict) else None
     if not isinstance(content, dict):
         raise AgentOSError("AgentOS returned no clip review.")
@@ -297,28 +304,15 @@ def request_rule_expert(
         AgentOSError: If the request fails or AgentOS returns no answer.
     """
     url = f"{agentos.base_url}/agents/rule-expert/runs"
-    try:
-        response = httpx.post(
-            url,
-            data={
-                "message": question,
-                "session_id": session_id,
-                "stream": "false",
-            },
-            timeout=agentos.timeout_seconds,
-        )
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        raise AgentOSError(
-            f"AgentOS returned {exc.response.status_code}: {_error_detail(exc.response)}"
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise AgentOSError(f"Could not reach AgentOS at {agentos.base_url}: {exc}") from exc
-
-    try:
-        body = response.json()
-    except ValueError as exc:
-        raise AgentOSError("AgentOS returned an invalid JSON response.") from exc
+    body = _post_agentos(
+        url,
+        {
+            "message": question,
+            "session_id": session_id,
+            "stream": "false",
+        },
+        agentos,
+    )
     content = _agent_content(body)
     if content is None:
         raise AgentOSError("AgentOS returned no rule expert answer.")

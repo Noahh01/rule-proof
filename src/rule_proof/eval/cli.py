@@ -152,16 +152,24 @@ def evaluate_retrieval(dataset_path: Path, settings: Settings) -> EvalOutput:
         f"  Rerank:  nDCG={rerank.ndcg:.3f} recall={rerank.recall:.3f} MRR={rerank.mrr:.3f}",
         f"  Candidate recall: {report.candidate_recall:.3f}",
     ]
+    thresholds = settings.eval
     failures = [
         f"{result.case.id}: rerank recall={result.score.recall:.2f} nDCG={result.score.ndcg:.2f}"
         for result in report.rerank
-        if result.score.recall < 1.0 or result.score.ndcg < 0.8
+        if result.score.recall < thresholds.retrieval_failure_min_recall
+        or result.score.ndcg < thresholds.retrieval_failure_min_ndcg
     ]
     return EvalOutput(
         lines=lines,
-        checks=retrieval_checks(report, settings.eval),
+        checks=retrieval_checks(report, thresholds),
         failures=failures,
     )
+
+
+def _valid_pages(settings: Settings, valid_pages: set[int] | None) -> set[int]:
+    if valid_pages is not None:
+        return valid_pages
+    return valid_pages_from_store(settings.retrieval.db_path)
 
 
 def evaluate_clips(
@@ -197,12 +205,11 @@ def evaluate_clips(
             start_seconds=case.start_seconds,
             end_seconds=case.end_seconds,
         )
-    pages = (
-        valid_pages
-        if valid_pages is not None
-        else valid_pages_from_store(settings.retrieval.db_path)
+    report = run_clip_eval(
+        cases,
+        reviewer,
+        valid_pages=_valid_pages(settings, valid_pages),
     )
-    report = run_clip_eval(cases, reviewer, valid_pages=pages)
     lines = [
         f"Clip review ({dataset_path.name}, {len(cases)} cases)",
         f"  verdict accuracy={report.verdict_accuracy:.3f} pass rate={report.pass_rate:.3f}",
@@ -221,13 +228,7 @@ def evaluate_clips(
 
 def _live_rule_expert_answer(settings: Settings) -> AnswerFn:
     retrieval = RetrievalService(settings.retrieval)
-    models = ChatModelService(settings.llm)
-    model = models.build(
-        settings.llm.rule_expert.model,
-        temperature=settings.llm.rule_expert.temperature,
-        timeout_seconds=settings.llm.rule_expert.timeout_seconds,
-        reasoning=settings.llm.rule_expert.reasoning,
-    )
+    model = ChatModelService(settings.llm).build_for(settings.llm.rule_expert)
 
     def answer(question: str) -> str:
         agent = build_rule_expert_agent(
@@ -264,12 +265,11 @@ def evaluate_rule_expert(
     if not cases:
         return EvalOutput(["Rule expert: no cases configured; skipping."], [], [])
     resolved_answer = answer or _live_rule_expert_answer(settings)
-    pages = (
-        valid_pages
-        if valid_pages is not None
-        else valid_pages_from_store(settings.retrieval.db_path)
+    report = run_rule_expert_eval(
+        cases,
+        resolved_answer,
+        valid_pages=_valid_pages(settings, valid_pages),
     )
-    report = run_rule_expert_eval(cases, resolved_answer, valid_pages=pages)
     abstention = report.abstention_accuracy if report.abstention_accuracy is not None else 0.0
     lines = [
         f"Rule expert ({dataset_path.name}, {len(cases)} cases)",

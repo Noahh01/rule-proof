@@ -2,11 +2,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
 from pydantic import BaseModel, Field, model_validator
 
 from rule_proof.agents.models import ClipReviewResult, VerdictLabel
 from rule_proof.eval.citations import CitationScore, score_citations
+from rule_proof.eval.dataset import load_yaml, require_unique_ids, validate_pages
 
 
 class ClipEvalCase(BaseModel):
@@ -39,11 +39,7 @@ class ClipEvalCase(BaseModel):
         """Validate page labels, window order, and non-empty question."""
         if not self.question.strip():
             raise ValueError("question must not be empty")
-        pages = self.expected_pages + self.related_pages
-        if any(page <= 0 for page in pages):
-            raise ValueError("Pages must be positive integers")
-        if len(set(pages)) != len(pages):
-            raise ValueError("Expected and related pages must be unique and disjoint")
+        validate_pages(self.expected_pages, self.related_pages)
         if self.end_seconds is not None and self.end_seconds <= self.start_seconds:
             raise ValueError("end_seconds must be greater than start_seconds")
         return self
@@ -61,9 +57,7 @@ class ClipEvalDataset(BaseModel):
     @model_validator(mode="after")
     def _validate_unique_ids(self) -> ClipEvalDataset:
         """Validate that clip eval case IDs are unique."""
-        ids = [case.id for case in self.cases]
-        if len(set(ids)) != len(ids):
-            raise ValueError("Case ids must be unique")
+        require_unique_ids([case.id for case in self.cases])
         return self
 
 
@@ -139,10 +133,7 @@ def load_clip_eval_cases(path: Path) -> list[ClipEvalCase]:
     Raises:
         ValueError: If the file cannot be parsed into a valid clip dataset.
     """
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Eval file must contain a mapping: {path}")
-    cases = ClipEvalDataset.model_validate(data).cases
+    cases = ClipEvalDataset.model_validate(load_yaml(path)).cases
     return [
         case.model_copy(update={"clip_path": (path.parent / case.clip_path).resolve()})
         for case in cases

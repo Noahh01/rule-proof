@@ -639,14 +639,6 @@ body,
   margin: 0 0 1rem;
 }
 
-.rp-step__num {
-  flex: none;
-  padding-top: 0.15rem;
-  color: var(--rp-muted);
-  font-family: var(--rp-mono);
-  font-size: 0.75rem;
-}
-
 .rp-step__title {
   margin: 0;
   font-size: 1.35rem;

@@ -44,6 +44,8 @@ eval:
   retrieval_min_recall: 0.65
   retrieval_min_mrr: 0.65
   retrieval_min_candidate_recall: 0.85
+  retrieval_failure_min_recall: 1.0
+  retrieval_failure_min_ndcg: 0.8
   clip_min_verdict_accuracy: 0.80
   clip_min_citation_recall: 0.80
   clip_min_frame_alignment: 1.0
