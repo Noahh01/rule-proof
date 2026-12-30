@@ -745,7 +745,7 @@ body,
 .st-key-clip-preview video {
   display: block;
   width: 100%;
-  max-width: min(100%, 960px);
+  max-width: min(100%, 560px);
   height: auto;
   margin: 0 auto;
   border-radius: 6px;
@@ -834,17 +834,31 @@ body,
   font-weight: 600;
 }
 
-.st-key-review-button button:not(:disabled) {
+.st-key-review-button button:not(:disabled),
+.st-key-clip-flow [data-testid="stBaseButton-primary"] {
   border-color: var(--rp-green);
   background: var(--rp-green);
   color: #ffffff;
 }
 
 .st-key-review-button button:not(:disabled):hover,
-.st-key-review-button button:not(:disabled):focus-visible {
+.st-key-review-button button:not(:disabled):focus-visible,
+.st-key-clip-flow [data-testid="stBaseButton-primary"]:hover,
+.st-key-clip-flow [data-testid="stBaseButton-primary"]:focus-visible {
   border-color: #17563e;
   background: #17563e;
   color: #ffffff;
+}
+
+.st-key-clip-flow [data-testid="stBaseButton-secondary"] {
+  border-color: var(--rp-green);
+}
+
+.st-key-clip-flow [data-testid="stBaseButton-secondary"]:hover,
+.st-key-clip-flow [data-testid="stBaseButton-secondary"]:focus-visible {
+  border-color: var(--rp-green);
+  background: var(--rp-green-soft);
+  color: var(--rp-ink);
 }
 
 .st-key-question-actions {
@@ -1441,6 +1455,30 @@ body,
   background: var(--rp-surface);
 }
 
+.st-key-chat-shell [data-testid="stBaseButton-primary"] {
+  border-color: var(--rp-amber);
+  background: var(--rp-amber);
+  color: var(--rp-ink);
+}
+
+.st-key-chat-shell [data-testid="stBaseButton-primary"]:hover,
+.st-key-chat-shell [data-testid="stBaseButton-primary"]:focus-visible {
+  border-color: #c4931a;
+  background: #c4931a;
+  color: var(--rp-ink);
+}
+
+.st-key-chat-shell [data-testid="stBaseButton-secondary"] {
+  border-color: var(--rp-amber);
+}
+
+.st-key-chat-shell [data-testid="stBaseButton-secondary"]:hover,
+.st-key-chat-shell [data-testid="stBaseButton-secondary"]:focus-visible {
+  border-color: var(--rp-amber);
+  background: var(--rp-amber-soft);
+  color: var(--rp-ink);
+}
+
 .st-key-chat-toolbar {
   margin-bottom: 0.35rem;
 }
@@ -1545,7 +1583,7 @@ body,
 }
 
 .st-key-starter-chips button:hover {
-  border-color: var(--rp-ink);
+  border-color: var(--rp-amber);
   background: var(--rp-surface);
   color: var(--rp-ink);
 }
@@ -1650,8 +1688,8 @@ body,
 }
 
 .st-key-chat-composer [data-testid="stChatInput"]:focus-within {
-  border-color: var(--rp-green);
-  box-shadow: 0 0 0 2px rgba(31, 107, 79, 0.18);
+  border-color: var(--rp-amber);
+  box-shadow: 0 0 0 2px rgba(217, 165, 33, 0.22);
 }
 
 .st-key-chat-composer textarea,
