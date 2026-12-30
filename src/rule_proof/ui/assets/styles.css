@@ -143,6 +143,30 @@ body,
   box-shadow: none;
 }
 
+.st-key-clip-flow button[data-variant="pills"]:hover,
+.st-key-clip-flow button[data-variant="pills"]:focus-visible {
+  border-color: var(--rp-green);
+  background: var(--rp-green-soft);
+  color: var(--rp-ink);
+}
+
+.st-key-clip-flow button[data-variant="pills"][data-selected="true"],
+.st-key-clip-flow button[data-variant="pills"][aria-checked="true"] {
+  border-color: var(--rp-green);
+  background: var(--rp-green);
+  color: #ffffff;
+}
+
+.st-key-clip-flow button[data-variant="pills"][data-selected="true"]:hover,
+.st-key-clip-flow button[data-variant="pills"][aria-checked="true"]:hover,
+.st-key-clip-flow button[data-variant="pills"][data-selected="true"]:focus-visible,
+.st-key-clip-flow button[data-variant="pills"][aria-checked="true"]:focus-visible {
+  border-color: var(--rp-green) !important;
+  background-color: var(--rp-green) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
 .stApp [data-testid="stWidgetLabel"] p {
   color: var(--rp-muted);
   font-size: 0.78rem;
@@ -246,7 +270,7 @@ body,
 }
 
 .rp-hero__title {
-  max-width: clamp(640px, 50vw, 960px);
+  max-width: 100%;
   margin: 0 0 0.9rem;
   color: var(--rp-ink);
   font-size: clamp(2rem, 1.5rem + 2vw, 3.75rem);
@@ -258,6 +282,7 @@ body,
 .rp-mark {
   padding: 0 0.08em;
   background: linear-gradient(transparent 60%, rgba(217, 165, 33, 0.38) 60%);
+  white-space: nowrap;
 }
 
 .rp-hero__sub {
@@ -745,7 +770,7 @@ body,
 .st-key-clip-preview video {
   display: block;
   width: 100%;
-  max-width: min(100%, 560px);
+  max-width: 680px;
   height: auto;
   margin: 0 auto;
   border-radius: 6px;
@@ -763,15 +788,16 @@ body,
 }
 
 /* Loading renders synchronously; hide stale step content from the previous run. */
-.st-key-clip-flow:has(.rp-loading) .st-key-question-card,
-.st-key-clip-flow:has(.rp-loading) .rp-summary,
-.st-key-clip-flow:has(.rp-loading) .st-key-question-actions,
-.st-key-clip-flow:has(.rp-loading) .st-key-clip-upload,
-.st-key-clip-flow:has(.rp-loading) .st-key-clip-preview,
-.st-key-clip-flow:has(.rp-loading) .st-key-window-actions,
-.st-key-clip-flow:has(.rp-loading) .st-key-clip-continue,
-.st-key-clip-flow:has(.rp-loading) .st-key-result-actions,
-.st-key-clip-flow:has(.rp-loading) .rp-callout {
+.stApp:has(.rp-loading) .st-key-question-card,
+.stApp:has(.rp-loading) .rp-step,
+.stApp:has(.rp-loading) .rp-summary,
+.stApp:has(.rp-loading) .st-key-question-actions,
+.stApp:has(.rp-loading) .st-key-clip-upload,
+.stApp:has(.rp-loading) .st-key-clip-preview,
+.stApp:has(.rp-loading) .st-key-window-actions,
+.stApp:has(.rp-loading) .st-key-clip-continue,
+.stApp:has(.rp-loading) .st-key-result-actions,
+.stApp:has(.rp-loading) .rp-callout {
   display: none !important;
 }
 

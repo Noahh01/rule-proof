@@ -60,6 +60,9 @@ def _go_home() -> None:
 
 
 def _open_mode(view: str) -> None:
+    if view == VIEW_CLIP:
+        _start_new_review()
+        return
     st.session_state[VIEW_KEY] = view
     st.session_state[SCROLL_TOP_KEY] = True
 

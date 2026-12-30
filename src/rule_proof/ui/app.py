@@ -245,19 +245,20 @@ def _render_rule_expert(agentos: AgentOSSettings) -> None:
                 disabled=pending is not None,
             )
 
-        if pending is not None:
-            try:
-                reply = runtime.request_rule_expert(pending, session_id, agentos)
-            except (runtime.AgentOSError, ValueError, OSError) as exc:
-                logger.exception("Rule expert request failed")
-                title, message = _chat_error(exc)
-                _mark_last_user_error(title, message)
-                _clear_chat_pending()
-                st.rerun()
-            else:
-                messages.append({"role": "assistant", "content": reply, "timestamp": _now_label()})
-                _clear_chat_pending()
-                st.rerun()
+    if pending is not None:
+        _render_footer()
+        try:
+            reply = runtime.request_rule_expert(pending, session_id, agentos)
+        except (runtime.AgentOSError, ValueError, OSError) as exc:
+            logger.exception("Rule expert request failed")
+            title, message = _chat_error(exc)
+            _mark_last_user_error(title, message)
+            _clear_chat_pending()
+            st.rerun()
+        else:
+            messages.append({"role": "assistant", "content": reply, "timestamp": _now_label()})
+            _clear_chat_pending()
+            st.rerun()
 
     if prompt and prompt.strip():
         st.session_state[CHAT_PENDING_KEY] = prompt.strip()
@@ -588,6 +589,11 @@ def _run_pending_review(pending: runtime.PendingReview, agentos: AgentOSSettings
     st.rerun()
 
 
+def _render_footer() -> None:
+    with st.container(key="app-footer"):
+        st.html(components.footer_html(__version__))
+
+
 def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) -> None:
     window = _wizard_window(pending.clip_path)
     window_text = ""
@@ -602,8 +608,7 @@ def _render_reviewing(pending: runtime.PendingReview, agentos: AgentOSSettings) 
         ),
         unsafe_allow_javascript=True,
     )
-    with st.container(key="app-footer"):
-        st.html(components.footer_html(__version__))
+    _render_footer()
     _run_pending_review(pending, agentos)
 
 
@@ -723,8 +728,7 @@ def main() -> None:
         if scroll_top:
             st.html(components.scroll_to_top_html(), unsafe_allow_javascript=True)
         if not showing_loading:
-            with st.container(key="app-footer"):
-                st.html(components.footer_html(__version__))
+            _render_footer()
 
 
 main()

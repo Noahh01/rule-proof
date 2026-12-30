@@ -781,7 +781,7 @@ def test_pending_review_shows_status_without_form_controls(tmp_path: Path) -> No
     assert "rp-loading__progress" not in html
 
 
-def test_landing_preserves_clip_and_rule_expert_state(
+def test_landing_resets_clip_and_preserves_rule_expert_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -802,10 +802,9 @@ def test_landing_preserves_clip_and_rule_expert_state(
 
     assert at.session_state["view"] == "landing"
     _open_clip_mode(at)
-    assert at.session_state["wizard_step"] == 2
-    assert next(pill for pill in at.pills if pill.label == "Scoring").value == (
-        "Is this a touchdown?"
-    )
+    assert at.session_state["wizard_step"] == 1
+    assert "current_clip" not in at.session_state
+    assert at.session_state["review_question"] == DEFAULT_QUESTION
 
     _button(at, "Back to modes").click().run()
     _button(at, "Ask the rulebook").click().run()
