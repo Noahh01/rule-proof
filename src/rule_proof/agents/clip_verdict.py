@@ -25,9 +25,10 @@ CLIP_VERDICT_PROMPT = (
     "exception or permissible act is unproven. Do not resolve missing required "
     "elements by assuming either outcome, and do not turn an unproven exception into "
     "Insufficient evidence when the required elements are otherwise clearly met.\n\n"
-    "reason: Begin with the verdict label followed by a colon. Concisely state the "
-    "rule's required element(s) and the visible clip fact(s) that meet, fail, or leave "
-    "them unclear, citing the supporting page(s) from RULEBOOK CONTEXT in the form "
+    "reason: Begin with the verdict label followed by a colon. Write one clear paragraph "
+    "in natural, direct prose. Lead with the ruling, then state the rule's required "
+    "element(s) and the visible clip fact(s) that meet, fail, or leave them unclear, "
+    "citing the supporting page(s) from RULEBOOK CONTEXT in the form "
     "[2026 NFL Rulebook p. 33] or [2026 NFL Rulebook pp. 33-35]. Copy the page label "
     "shown in RULEBOOK CONTEXT: when a passage is labeled pp. X-Y, cite the full range "
     "or the exact page containing the relied-on text, never just the first page of a "
@@ -36,7 +37,8 @@ CLIP_VERDICT_PROMPT = (
     "Insufficient evidence, name the missing required-element fact. Refer to "
     "participants using the team, role, and number given in CLIP FACTS whenever "
     'available (for example, "Saints receiver #11" or "Rams defender #23"); otherwise '
-    "use a clear descriptor and never guess or invent names. No timestamps or filler."
+    "use a clear descriptor and never guess or invent names. Use timestamps only when "
+    "they clarify a specific moment. Avoid repetition and filler."
 )
 
 
